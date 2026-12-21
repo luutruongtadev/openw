@@ -1,0 +1,36 @@
+{
+  "name": "openw",
+  "version": "0.1.0",
+  "description": "Trợ lý code trong terminal, chọn model tuỳ việc: gói Claude, Claude API hoặc bất kỳ LLM nào. Dùng chung skill, tool, MCP.",
+  "type": "module",
+  "bin": {
+    "openw": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "test": "npm run build && node --test --test-force-exit test/*.test.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
+    "@clack/prompts": "^1.9.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "chalk": "^6.0.1",
+    "fast-glob": "^3.3.3",
+    "ink": "^8.0.0",
+    "react": "^19.3.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "typescript": "^7.1.2"
+  }
+}
