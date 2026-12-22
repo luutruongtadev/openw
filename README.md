@@ -43,7 +43,7 @@ Trong giao diện:
 | `@re tóm tắt file này` | Chỉ câu này dùng model `re`, vẫn chung hội thoại |
 | `/<tên-skill>` | Chạy skill |
 | `/cost` | Token và chi phí theo từng model |
-| `/compact`, `/clear`, `/skills`, `/mcp`, `/help` | |
+| `/compact`, `/clear`, `/skills`, `/mcp`, `/agents`, `/hooks`, `/help` | |
 | `shift+tab` | `ASK` (hỏi quyền) → `AUTO-EDIT` (tự nhận sửa file) → `PLAN` (chỉ đọc) |
 | `esc` | Dừng |
 | `alt+enter`, `ctrl+j`, hoặc `\` rồi `enter` | Xuống dòng |
@@ -94,6 +94,8 @@ Trong giao diện:
   - Server cần đăng nhập: `openw login` để chọn từ danh sách, hoặc `openw login canva`. Bỏ đăng nhập: `openw logout canva`. Token lưu ở `~/.openw/mcp-auth.json`.
   - Khi có quá nhiều tool MCP, openw chỉ gửi tên tool; model tra chi tiết lúc cần (`McpSearch`, `McpCall`) để đỡ tốn token.
   - Tắt một server của plugin: `"mcpServers": { "small-business:slack": { "disabled": true } }`.
+- **Agent trong plugin**: model tự giao việc khi hợp, hoặc bạn nhắc tên agent. Agent chạy bằng model đang dùng; muốn gán model riêng thì thêm `"agentModels": { "plugin:agent": "re" }`.
+- **Hook trong plugin**: tự chạy như trong Claude Code, tức là chạy lệnh trên máy bạn mà không hỏi. Xem bằng `/hooks`, tắt hết bằng `"importClaudeHooks": false`.
 - **Hướng dẫn**: `CLAUDE.md`, `AGENTS.md`, `~/.claude/CLAUDE.md`.
 
 ## Hoạt động thế nào
@@ -105,7 +107,7 @@ Trong giao diện:
 
 - Chưa đọc được ảnh và PDF.
 - Một số dịch vụ MCP chỉ cho ứng dụng họ đã duyệt đăng nhập, nên `openw login` có thể bị từ chối.
-- Từ plugin của Claude Code mới nạp skill, command và MCP server; hook và agent trong plugin thì chưa.
+- Hook trong plugin: chỉ chạy loại `command`, cho các sự kiện `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `SubagentStart`, `SubagentStop`, `Stop`, `PreCompact`. Hook khác bị bỏ qua và openw báo lúc mở.
 - Trên Windows, tool `Bash` dùng Git Bash nếu có, không thì PowerShell. Phần Windows chưa được kiểm thử, nên dùng WSL.
 
 ## Phát triển

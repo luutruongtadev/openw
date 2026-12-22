@@ -36,7 +36,7 @@ export function killTree(pid: number): void {
   }
 }
 
-function shell(command: string): [string, string[]] {
+export function shell(command: string): [string, string[]] {
   if (process.platform !== 'win32') return ['/bin/bash', ['-c', command]];
   const bash = [
     process.env.OPENW_SHELL,

@@ -11,7 +11,8 @@ import { Permissions, type Mode } from './permissions.js';
 import { SessionStore } from './session.js';
 import { addModel } from './setup.js';
 import { findClaude } from './providers/claude-cli.js';
-import { listClaudePlugins, loadPluginSkills, loadSkills } from './skills.js';
+import { Hooks, loadPluginHooks } from './hooks.js';
+import { listClaudePlugins, loadPluginAgents, loadPluginSkills, loadSkills } from './skills.js';
 import { sanitize } from './ui/markdown.js';
 
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/luutruongtadev/openw/HEAD/install.sh | bash';
@@ -95,10 +96,14 @@ async function main(): Promise<void> {
   if (tty && !o.print && Object.keys(servers).length) process.stderr.write(`Connecting ${Object.keys(servers).length} MCP servers…\r`);
   await mcp.connect(servers, cwd);
   const skills = [...loadSkills(cwd), ...loadPluginSkills(plugins)];
-  const readable = skills.map((s) => s.pluginRoot ?? s.dir);
+  const agents = loadPluginAgents(plugins);
+  const found = loadPluginHooks(plugins);
+  const hooksOn = config.importClaudeHooks !== false;
+  const hooks = new Hooks(hooksOn ? found.hooks : [], cwd, hooksOn ? found.skipped : [], found.pluginIds);
+  const readable = [...skills.map((s) => s.pluginRoot ?? s.dir), ...agents.map((a) => a.pluginRoot)];
   const permissions = new Permissions(cwd, mode, config.permissions.allow, [...new Set(readable)]);
   if (tty && !o.print) process.stderr.write('\x1b[2K\r');
-  const base = { config, cwd, skills, mcp, permissions, ledger: new Ledger() };
+  const base = { config, cwd, skills, agents, hooks, mcp, permissions, ledger: new Ledger() };
 
   try {
     if (o.print) await printMode(base, session, saved, alias, positionals.join(' '));
@@ -112,8 +117,10 @@ async function main(): Promise<void> {
         { exitOnCtrlC: false },
       );
       await app.waitUntilExit();
+      await agent.end('prompt_input_exit');
     }
   } finally {
+    hooks.close();
     await mcp.close();
   }
 }
@@ -230,10 +237,12 @@ async function printMode(base: Omit<Shared, 'host'>, session: SessionStore, save
   };
   const agent = new Agent({ ...base, host });
   if (saved) agent.restore(saved);
+  for (const s of base.hooks?.skipped ?? []) console.error(`Not running a plugin hook. ${sanitize(s)}`);
   try {
     console.log(await agent.turn(prompt, alias, controller.signal));
   } finally {
     session.save(agent.state, alias);
+    await agent.end('other');
   }
 }
 

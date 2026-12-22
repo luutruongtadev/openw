@@ -11,6 +11,7 @@ import type { Msg, Usage } from '../types.js';
 const PREFIX = 'mcp__openw__';
 
 export type CliRequest = {
+  disabledPlugins?: string[];
   model: ResolvedModel;
   claudePath?: string;
   cwd: string;
@@ -70,6 +71,12 @@ export async function runClaudeCli(req: CliRequest): Promise<{ sessionId?: strin
       '--setting-sources', 'user',
       '--disable-slash-commands',
     ];
+    if (req.disabledPlugins?.length) {
+      // openw runs these plugins' hooks itself; claude would run them a second time.
+      const settingsFile = path.join(dir, 'settings.json');
+      fs.writeFileSync(settingsFile, JSON.stringify({ enabledPlugins: Object.fromEntries(req.disabledPlugins.map((id) => [id, false])) }));
+      args.push('--settings', settingsFile);
+    }
     if (req.bridge) args.push('--allowedTools', 'mcp__openw');
     if (req.model.effort) args.push('--effort', req.model.effort);
     if (req.resume) args.push('--resume', req.resume);

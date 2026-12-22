@@ -18,6 +18,21 @@ export type Skill = {
   manualOnly?: boolean;
 };
 export type Plugin = { id: string; name: string; root: string };
+export type AgentDef = {
+  name: string;
+  description: string;
+  prompt: string;
+  pluginRoot: string;
+  /** Tool names or patterns; undefined means every tool. */
+  tools?: string[];
+  disallowedTools: string[];
+  model?: string;
+  maxTurns?: number;
+  skills: string[];
+};
+
+/** Where Claude Code lets a plugin keep files across updates. */
+export const pluginData = (p: Plugin) => path.join(os.homedir(), '.claude', 'plugins', 'data', p.id.replace(/[^A-Za-z0-9_-]/g, '-'));
 
 export function parseFrontmatter(raw: string): { meta: Record<string, any>; body: string } {
   const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw);
@@ -145,7 +160,7 @@ export function loadPluginSkills(plugins: Plugin[]): Skill[] {
       add(path.join(dir, 'SKILL.md'), path.basename(dir));
       for (const entry of list(dir)) add(path.join(dir, entry, 'SKILL.md'), entry);
     }
-    for (const p of [path.join(plugin.root, 'commands'), ...extra('commands')]) {
+    for (const p of manifest?.commands ? extra('commands') : [path.join(plugin.root, 'commands')]) {
       const files = p.endsWith('.md') ? [p] : list(p).filter((f) => f.endsWith('.md')).map((f) => path.join(p, f));
       for (const f of files) add(f, path.basename(f, '.md'));
     }
@@ -153,8 +168,63 @@ export function loadPluginSkills(plugins: Plugin[]): Skill[] {
   return [...found.values()];
 }
 
-/** Finds a skill by full name, or by its short name when only one plugin has it. */
-export function findSkill(skills: Skill[], wanted: string): Skill | undefined {
+/** Agents of the given plugins, named `plugin:agent`, with subfolders as part of the name. */
+export function loadPluginAgents(plugins: Plugin[]): AgentDef[] {
+  const found = new Map<string, AgentDef>();
+  for (const plugin of plugins) {
+    const base = path.join(plugin.root, 'agents');
+    let files: string[] = [];
+    try {
+      const declared = readJson(path.join(plugin.root, '.claude-plugin', 'plugin.json'))?.agents;
+      files = declared
+        ? [declared].flat().filter((f) => typeof f === 'string').map((f) => path.resolve(plugin.root, f))
+        : (fs.readdirSync(base, { recursive: true }) as string[]).sort().map((f) => path.join(base, f));
+    } catch {
+      // No agents folder, or a broken manifest.
+    }
+    for (const file of files) {
+      if (!file.endsWith('.md') || !isInside(plugin.root, file)) continue;
+      let raw: string;
+      try {
+        raw = fs.readFileSync(file, 'utf8');
+      } catch {
+        continue;
+      }
+      const { meta, body } = parseFrontmatter(raw);
+      const leaf = String(meta.name ?? path.basename(file, '.md')).trim();
+      if (!meta.description || !leaf || /[\s:]/.test(leaf)) continue;
+      const folder = isInside(base, file) ? path.relative(base, path.dirname(file)).split(path.sep).filter(Boolean) : [];
+      const name = [plugin.name, ...folder, leaf].join(':');
+      if (found.has(name)) continue;
+      found.set(name, {
+        name,
+        description: String(meta.description).replace(/\s+/g, ' ').trim(),
+        prompt: body.trim().replaceAll('${CLAUDE_PLUGIN_ROOT}', () => plugin.root),
+        pluginRoot: plugin.root,
+        tools: meta.tools === undefined || meta.tools === null ? undefined : toolNames(meta.tools),
+        disallowedTools: toolNames(meta.disallowedTools),
+        model: typeof meta.model === 'string' ? meta.model : undefined,
+        maxTurns: Number(meta.maxTurns) > 0 ? Number(meta.maxTurns) : undefined,
+        skills: words(meta.skills),
+      });
+    }
+  }
+  return [...found.values()];
+}
+
+const words = (v: unknown): string[] => (Array.isArray(v) ? v : String(v ?? '').split(',')).map((s) => String(s).trim()).filter(Boolean);
+/** `Read, Bash(git diff:*)` -> Read, Bash. openw's own permission rules still judge each command. */
+const toolNames = (v: unknown): string[] => words(Array.isArray(v) ? v.map((s) => String(s).replace(/\(.*\)/s, '')) : String(v ?? '').replace(/\([^)]*\)/g, ''));
+
+/** Whether an agent may use a tool. `mcp__server__*` and a bare `mcp__server` cover a whole server. */
+export function agentAllows(def: AgentDef | undefined, tool: string): boolean {
+  if (!def) return true;
+  const hit = (list: string[]) => list.some((p) => p === '*' || p === tool || (p.endsWith('*') && tool.startsWith(p.slice(0, -1))) || (p.startsWith('mcp__') && tool.startsWith(`${p}__`)));
+  return !hit(def.disallowedTools) && (!def.tools || hit(def.tools));
+}
+
+/** Finds a skill or agent by full name, or by its short name when only one plugin has it. */
+export function findSkill<T extends { name: string }>(skills: T[], wanted: string): T | undefined {
   const exact = skills.find((s) => s.name === wanted);
   if (exact) return exact;
   const short = skills.filter((s) => s.name.split(':').at(-1) === wanted);
@@ -164,7 +234,7 @@ export function findSkill(skills: Skill[], wanted: string): Skill | undefined {
 const LISTING_BUDGET = 12_000;
 
 /** The list goes out with every request, so descriptions shrink as the number of skills grows. */
-export function skillListing(skills: Skill[]): string {
+export function skillListing(skills: { name: string; description: string }[]): string {
   const room = Math.min(400, Math.max(60, Math.floor(LISTING_BUDGET / Math.max(skills.length, 1))));
   return skills.map((s) => `- ${s.name}: ${s.description.length > room ? `${s.description.slice(0, room - 1)}…` : s.description}`).join('\n');
 }

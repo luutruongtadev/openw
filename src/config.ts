@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 
 export type ProviderType = 'claude-cli' | 'anthropic' | 'openai';
 
@@ -51,8 +51,12 @@ export type Config = {
   mcpServers: Record<string, McpServerConfig>;
   /** Also load MCP servers configured in Claude Code (~/.claude.json). Default true. */
   importClaudeMcp?: boolean;
-  /** Also load skills and MCP servers from enabled Claude Code plugins. Default true. */
+  /** Also load skills, agents, MCP servers and hooks from enabled Claude Code plugins. Default true. */
   importClaudePlugins?: boolean;
+  /** Set to false to load plugins without running their hooks. */
+  importClaudeHooks?: boolean;
+  /** Plugin agent name -> model alias to run it with. */
+  agentModels?: Record<string, string>;
   permissions: { allow: string[] };
   /** Hashes of project .mcp.json files the user agreed to run. */
   trustedMcp: string[];

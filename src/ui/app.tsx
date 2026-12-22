@@ -5,10 +5,11 @@ import path from 'node:path';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Agent, AskAnswer, AskRequest, Host, Ledger } from '../agent.js';
 import { VERSION, defaultAlias, updateConfig, type Config } from '../config.js';
+import type { Hooks } from '../hooks.js';
 import type { McpHub } from '../mcp.js';
 import type { Mode, Permissions } from '../permissions.js';
 import type { SessionStore } from '../session.js';
-import { findSkill, renderSkill, type Skill } from '../skills.js';
+import { findSkill, renderSkill, type AgentDef, type Skill } from '../skills.js';
 import type { ToolCall, ToolResult } from '../types.js';
 import { backspace, edit, empty, insert, type Editor } from './editor.js';
 import { renderMarkdown, sanitize } from './markdown.js';
@@ -35,6 +36,8 @@ export type AppProps = {
   agent: Agent;
   host: UiHost;
   skills: Skill[];
+  agents?: AgentDef[];
+  hooks?: Hooks;
   mcp: McpHub;
   permissions: Permissions;
   ledger: Ledger;
@@ -49,6 +52,8 @@ const COMMANDS: [string, string][] = [
   ['model', 'switch model (/model name for a quick switch)'],
   ['skills', 'list skills'],
   ['mcp', 'MCP server status'],
+  ['agents', 'list agents from plugins'],
+  ['hooks', 'list hooks from plugins'],
   ['cost', 'tokens and cost per model'],
   ['compact', 'summarize the conversation to free up context'],
   ['clear', 'start a new conversation'],
@@ -376,6 +381,7 @@ export function App(props: AppProps) {
         ].map(([k, v]) => `${chalk.dim(k.padEnd(8))}${v}`).join('\n'),
     },
     ...mcp.status.filter((s) => s.state === 'failed' && !s.fromPlugin).map((s): Item => ({ id: nextId.current++, kind: 'notice', text: paint.amber(`MCP "${s.name}" failed to connect: ${sanitize(s.error ?? '')}`) })),
+    ...(props.hooks?.skipped ?? []).map((s): Item => ({ id: nextId.current++, kind: 'notice', text: paint.amber(`Not running a plugin hook. ${sanitize(s)}`) })),
     ...(props.resumed ? [{ id: nextId.current++, kind: 'notice' as const, text: chalk.dim(`Resumed the last session (${plural(props.resumed, 'message')}).`) }] : []),
   ]);
   const add = (i: NewItem) => setItems((all) => [...all, { ...i, id: nextId.current++ }]);
@@ -532,6 +538,22 @@ export function App(props: AppProps) {
           mcp.status.length
             ? [...mcp.status].sort((a, b) => rank(a) - rank(b)).map((s) => `  ${s.state === 'connected' ? paint.green('✓') : s.state === 'failed' ? paint.red('✗') : '○'} ${s.name.padEnd(nameWidth)}  ${chalk.dim(sanitize(s.error ?? (s.state === 'disabled' ? 'disabled' : s.state === 'login' ? `openw login ${s.name}` : plural(s.tools, 'tool'))))}`).join('\n')
             : chalk.dim('No MCP servers yet. Add "mcpServers" to ~/.openw/config.json or a .mcp.json in the project.'),
+        );
+      }
+      case 'agents': {
+        const list = props.agents ?? [];
+        return info(
+          list.length
+            ? list.map((a) => `  ${a.name.padEnd(22)}  ${chalk.dim(`${config.agentModels?.[a.name] ? `[${config.agentModels[a.name]}] ` : ''}${oneLine(a.description, Math.max(columns - Math.max(a.name.length, 22) - 12, 20))}`)}`).join('\n')
+            : chalk.dim('No agents. They come from enabled Claude Code plugins.'),
+        );
+      }
+      case 'hooks': {
+        const list = props.hooks?.hooks ?? [];
+        return info(
+          list.length
+            ? list.map((h) => `  ${h.event.padEnd(18)} ${sanitize(h.matcher || '*').padEnd(14)} ${h.plugin.name}  ${chalk.dim(oneLine([h.command, ...(h.args ?? [])].join(' '), Math.max(columns - h.plugin.name.length - 42, 20)))}`).join('\n')
+            : chalk.dim('No hooks. They come from enabled Claude Code plugins.'),
         );
       }
       case 'help':

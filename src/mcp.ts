@@ -10,7 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { VERSION, readJson, type Config, type McpServerConfig } from './config.js';
 import { authProvider, getAuth, listenForCallback, setAuth, type Callback } from './mcp-auth.js';
 import { isInside } from './permissions.js';
-import type { Plugin } from './skills.js';
+import { pluginData, type Plugin } from './skills.js';
 import type { ToolDef } from './types.js';
 
 export type McpStatus = { name: string; state: 'connected' | 'failed' | 'disabled' | 'login'; tools: number; error?: string; fromPlugin?: boolean };
@@ -28,7 +28,7 @@ export function projectMcp(cwd: string): { hash: string; servers: Record<string,
 export function pluginServers(plugins: Plugin[]): Record<string, McpServerConfig> {
   const out: Record<string, McpServerConfig> = {};
   for (const plugin of plugins) {
-    const data = path.join(os.homedir(), '.claude', 'plugins', 'data', plugin.id.replace(/[^A-Za-z0-9_-]/g, '-'));
+    const data = pluginData(plugin);
     const fill = (v: unknown): any => {
       if (typeof v === 'string') return v.replaceAll('${CLAUDE_PLUGIN_ROOT}', () => plugin.root).replaceAll('${CLAUDE_PLUGIN_DATA}', () => data);
       if (Array.isArray(v)) return v.map(fill);
@@ -249,14 +249,10 @@ export class McpHub {
     });
   }
 
-  get direct(): ToolDef[] {
-    return this.tools.filter((t) => !this.deferred.includes(t));
-  }
-
   /** One line per server, for the system prompt. */
-  deferredListing(): string {
+  deferredListing(tools = this.deferred): string {
     const servers = new Map<string, string[]>();
-    for (const t of this.deferred) {
+    for (const t of tools) {
       const { server, tool } = this.routes.get(t.name)!;
       servers.set(server, [...(servers.get(server) ?? []), tool]);
     }
@@ -264,9 +260,9 @@ export class McpHub {
   }
 
   /** Ranks deferred tools by how many words of the query they mention, names counting more. */
-  search(query: string): ToolDef[] {
+  search(query: string, tools = this.deferred): ToolDef[] {
     const words = query.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter(Boolean);
-    return this.deferred
+    return tools
       .map((t) => {
         const { server, tool } = this.routes.get(t.name)!;
         const [name, about] = [`${server} ${t.name}`.toLowerCase(), t.description.toLowerCase()];

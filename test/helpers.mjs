@@ -6,7 +6,8 @@ import { Agent, Ledger } from '../dist/agent.js';
 import { normalize } from '../dist/config.js';
 import { McpHub } from '../dist/mcp.js';
 import { Permissions } from '../dist/permissions.js';
-import { loadSkills } from '../dist/skills.js';
+import { Hooks, loadPluginHooks } from '../dist/hooks.js';
+import { loadPluginAgents, loadPluginSkills, loadSkills } from '../dist/skills.js';
 
 // Never touch the developer's real config or Claude Code files.
 process.env.HOME = process.env.USERPROFILE = fs.mkdtempSync(path.join(os.tmpdir(), 'openw-home-'));
@@ -46,11 +47,13 @@ export const callTool = (name, args, id = 'c1', extra = {}) => [
   { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
 ];
 
-export async function setup({ config, cwd = tmp(), mode = 'default', answer = { allow: true }, servers = {} }) {
+export async function setup({ config, cwd = tmp(), mode = 'default', answer = { allow: true }, servers = {}, plugins = [] }) {
   const asked = [];
   const notices = [];
   const cfg = normalize(config);
-  const skills = loadSkills(cwd);
+  const skills = [...loadSkills(cwd), ...loadPluginSkills(plugins)];
+  const found = loadPluginHooks(plugins);
+  const hooks = new Hooks(found.hooks, cwd, found.skipped, found.pluginIds);
   const mcp = new McpHub();
   await mcp.connect(servers, cwd);
   const ledger = new Ledger();
@@ -60,8 +63,8 @@ export async function setup({ config, cwd = tmp(), mode = 'default', answer = { 
     onNotice: (t) => notices.push(t),
     ask: async (r) => (asked.push(r), typeof answer === 'function' ? answer(r) : answer),
   };
-  const agent = new Agent({ config: cfg, cwd, skills, mcp, permissions, ledger, host });
-  return { agent, asked, notices, ledger, cwd, mcp, permissions, signal: new AbortController().signal };
+  const agent = new Agent({ config: cfg, cwd, skills, agents: loadPluginAgents(plugins), hooks, mcp, permissions, ledger, host });
+  return { agent, hooks, asked, notices, ledger, cwd, mcp, permissions, signal: new AbortController().signal };
 }
 
 export const openaiConfig = (url, extra = {}) => ({
