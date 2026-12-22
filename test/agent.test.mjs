@@ -201,3 +201,26 @@ test('text streamed before an interruption stays in the history', async () => {
   assert.match(s.requests[1].body.messages[2].content, /^phần đầu[\s\S]*Interrupted/);
   s.close();
 });
+
+test('bulky plugin tools are looked up on demand, still behind permissions', async () => {
+  const s = await fakeServer([
+    callTool('McpSearch', '{"query":"bulk_7"}'),
+    callTool('McpCall', '{"name":"mcp__plugin_p_big__bulk_7","input":{}}', 'c2'),
+    callTool('McpCall', '{"name":"Bash","input":{"command":"echo no"}}', 'c3'),
+    callTool('McpCall', '{"name":"mcp__plugin_p_big__bulk_8","input":"[1]"}', 'c4'),
+    say('ok'),
+  ]);
+  const t = await setup({ config: openaiConfig(s.url), servers: { t: mcpServer, 'p:big': { ...mcpServer, env: { BULK: '40' }, fromPlugin: true } } });
+  await t.agent.turn('go', 'cheap', t.signal);
+  const names = s.requests[0].body.tools.map((x) => x.function.name);
+  assert.ok(names.includes('mcp__t__secret_word') && names.includes('McpSearch') && !names.some((n) => n.includes('bulk')));
+  assert.ok(JSON.stringify(s.requests[0].body).length < 25_000);
+  const results = s.requests.at(-1).body.messages.filter((m) => m.role === 'tool').map((m) => m.content);
+  assert.match(results[0], /^mcp__plugin_p_big__bulk_7\n.*Input schema/s);
+  assert.equal(results[1], 'bulk 7 ran');
+  assert.match(results[2], /No MCP tool named "Bash"/);
+  assert.match(results[3], /must be a JSON object/);
+  assert.deepEqual(t.asked.map((a) => a.tool), ['mcp__plugin_p_big__bulk_7']);
+  await t.mcp.close();
+  s.close();
+});

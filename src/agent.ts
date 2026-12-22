@@ -110,7 +110,7 @@ export class Agent {
     private shared: Shared,
     private depth = 0,
   ) {
-    this.tools = [...builtinTools, ...this.metaTools(), ...shared.mcp.tools].map(({ name, description, schema }) => ({ name, description, schema }));
+    this.tools = [...builtinTools, ...this.metaTools(), ...shared.mcp.direct].map(({ name, description, schema }) => ({ name, description, schema }));
     this.system = this.buildSystem();
   }
 
@@ -139,6 +139,24 @@ export class Agent {
           required: ['skill'],
         },
       });
+    }
+    if (this.shared.mcp.deferred.length) {
+      out.push(
+        {
+          name: 'McpSearch',
+          description: 'Look up MCP tools listed in the system prompt. Returns the full name, description and input schema of the best matches. Do this before McpCall.',
+          schema: { type: 'object', properties: { query: { type: 'string', description: 'Tool names or keywords, for example "gmail search_threads"' } }, required: ['query'] },
+        },
+        {
+          name: 'McpCall',
+          description: 'Call an MCP tool found with McpSearch.',
+          schema: {
+            type: 'object',
+            properties: { name: { type: 'string', description: 'Full tool name, starting with mcp__' }, input: { type: 'object', description: 'Arguments matching the input schema of the tool' } },
+            required: ['name'],
+          },
+        },
+      );
     }
     if (this.depth === 0) {
       const models = Object.entries(config.models).map(([a, m]) => `${a}: ${m.description ?? m.model}`);
@@ -181,6 +199,7 @@ export class Agent {
     if (usable.length) {
       parts.push(`Skills available through the Skill tool:\n${skillListing(usable)}`);
     }
+    if (this.shared.mcp.deferred.length) parts.push(`MCP tools reached through McpSearch and then McpCall, by server:\n${this.shared.mcp.deferredListing()}`);
     return parts.join('\n\n');
   }
 
@@ -355,8 +374,25 @@ export class Agent {
     return out;
   }
 
-  private async runTool(call: ToolCall, alias: string, signal: AbortSignal): Promise<ToolResult> {
+  /** McpCall is only an envelope: permissions and the screen must see the tool inside it. */
+  private unwrap(call: ToolCall): ToolCall {
+    const name = String(call.input?.name);
+    if (call.name !== 'McpCall' || call.inputError || !this.shared.mcp.has(name)) return call;
+    let input: any = call.input.input ?? {};
+    if (typeof input === 'string') {
+      try {
+        input = JSON.parse(input);
+      } catch {
+        // Reported below as not being an object.
+      }
+    }
+    const bad = !input || typeof input !== 'object' || Array.isArray(input);
+    return { ...call, name, input: bad ? {} : input, inputError: bad ? '"input" must be a JSON object' : undefined };
+  }
+
+  private async runTool(sent: ToolCall, alias: string, signal: AbortSignal): Promise<ToolResult> {
     const { host } = this.shared;
+    const call = this.unwrap(sent);
     host.onToolStart(call, this.depth);
     let result: ToolResult;
     try {
@@ -366,12 +402,12 @@ export class Agent {
       result = { id: call.id, name: call.name, content: signal.aborted ? INTERRUPTED : clip(String(e?.message ?? e)), isError: true };
     }
     host.onToolEnd(call, result, this.depth);
-    return result;
+    return { ...result, name: sent.name };
   }
 
   private async execute(call: ToolCall, alias: string, signal: AbortSignal): Promise<{ content: string; isError?: boolean }> {
     const { permissions, host, mcp, cwd, skills } = this.shared;
-    const def = this.tools.find((t) => t.name === call.name);
+    const def = (mcp.has(call.name) ? mcp.tools : this.tools).find((t) => t.name === call.name);
     if (!def) throw new Error(`Unknown tool "${call.name}". Available tools: ${this.tools.map((t) => t.name).join(', ')}`);
     if (call.inputError) throw new Error(`Invalid tool call: ${call.inputError}. Send the call again with valid JSON arguments.`);
     const isMcp = mcp.has(call.name);
@@ -394,7 +430,14 @@ export class Agent {
 
     if (isMcp) {
       const r = await mcp.call(call.name, call.input, signal);
-      return { content: clip(r.content), isError: r.isError };
+      // The model may have guessed the arguments of a tool it never looked up.
+      const hint = r.isError && mcp.deferred.includes(def) ? `\n\nInput schema: ${JSON.stringify(def.schema)}` : '';
+      return { content: clip(r.content) + hint, isError: r.isError };
+    }
+    if (call.name === 'McpCall') throw new Error(`No MCP tool named "${call.input.name}". Find the full name with McpSearch.`);
+    if (call.name === 'McpSearch') {
+      const found = mcp.search(String(call.input.query));
+      return { content: clip(found.map((t) => `${t.name}\n${t.description}\nInput schema: ${JSON.stringify(t.schema)}`).join('\n\n')) || 'No matching MCP tool.' };
     }
     if (call.name === 'Skill') {
       const wanted = String(call.input.skill).replace(/^\//, '');

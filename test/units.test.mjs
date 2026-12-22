@@ -160,7 +160,7 @@ test('claude plugin list: keeps enabled plugins, survives failures', { skip: pro
   const bin = path.join(dir, 'claude');
   const list = [{ id: 'x@m', enabled: true, installPath: '/x' }, { id: 'y@m', enabled: false, installPath: '/y' }, { id: 'z@m', enabled: true }];
   fs.writeFileSync(bin, `#!/bin/sh\necho '${JSON.stringify(list)}'`, { mode: 0o755 });
-  assert.deepEqual(await listClaudePlugins(bin, dir), [{ name: 'x', root: '/x' }]);
+  assert.deepEqual(await listClaudePlugins(bin, dir), [{ id: 'x@m', name: 'x', root: '/x' }]);
   fs.writeFileSync(bin, '#!/bin/sh\necho "unknown command"; exit 1');
   assert.deepEqual(await listClaudePlugins(bin, dir), []);
   assert.deepEqual(await listClaudePlugins(undefined, dir), []);

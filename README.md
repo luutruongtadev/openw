@@ -90,7 +90,10 @@ Trong giao diện:
 ### Skill, MCP và hướng dẫn dùng chung với Claude Code
 
 - **Skill**: `.openw/skills`, `.claude/skills`, `~/.openw/skills`, `~/.claude/skills`, và các plugin Claude Code đang bật (tắt bằng `"importClaudePlugins": false`). Skill trong plugin tên là `/plugin:skill`, gõ tắt `/skill` nếu không trùng.
-- **MCP**: `~/.claude.json` (tắt bằng `"importClaudeMcp": false`), `~/.openw/config.json`, và `.mcp.json` của dự án sau khi bạn duyệt.
+- **MCP**: plugin Claude Code đang bật và `~/.claude.json` (tắt bằng `"importClaudeMcp": false`), `~/.openw/config.json`, và `.mcp.json` của dự án sau khi bạn duyệt.
+  - Server cần đăng nhập: `openw login` để chọn từ danh sách, hoặc `openw login canva`. Bỏ đăng nhập: `openw logout canva`. Token lưu ở `~/.openw/mcp-auth.json`.
+  - Khi có quá nhiều tool MCP, openw chỉ gửi tên tool; model tra chi tiết lúc cần (`McpSearch`, `McpCall`) để đỡ tốn token.
+  - Tắt một server của plugin: `"mcpServers": { "small-business:slack": { "disabled": true } }`.
 - **Hướng dẫn**: `CLAUDE.md`, `AGENTS.md`, `~/.claude/CLAUDE.md`.
 
 ## Hoạt động thế nào
@@ -101,8 +104,8 @@ Trong giao diện:
 ## Giới hạn hiện tại
 
 - Chưa đọc được ảnh và PDF.
-- MCP server cần đăng nhập OAuth chưa dùng được; server dùng header/token thì được.
-- Từ plugin của Claude Code mới nạp skill và command; MCP server, hook và agent trong plugin thì chưa.
+- Một số dịch vụ MCP chỉ cho ứng dụng họ đã duyệt đăng nhập, nên `openw login` có thể bị từ chối.
+- Từ plugin của Claude Code mới nạp skill, command và MCP server; hook và agent trong plugin thì chưa.
 - Trên Windows, tool `Bash` dùng Git Bash nếu có, không thì PowerShell. Phần Windows chưa được kiểm thử, nên dùng WSL.
 
 ## Phát triển

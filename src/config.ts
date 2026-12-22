@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 export type ProviderType = 'claude-cli' | 'anthropic' | 'openai';
 
@@ -36,6 +36,10 @@ export type McpServerConfig = {
   url?: string;
   headers?: Record<string, string>;
   disabled?: boolean;
+  /** For servers that only accept a pre-registered OAuth client. */
+  oauth?: { clientId?: string; clientSecret?: string; callbackPort?: number };
+  /** Set by openw on servers that come from a Claude Code plugin. */
+  fromPlugin?: boolean;
 };
 
 export type Config = {
@@ -47,7 +51,7 @@ export type Config = {
   mcpServers: Record<string, McpServerConfig>;
   /** Also load MCP servers configured in Claude Code (~/.claude.json). Default true. */
   importClaudeMcp?: boolean;
-  /** Also load skills from enabled Claude Code plugins. Default true. */
+  /** Also load skills and MCP servers from enabled Claude Code plugins. Default true. */
   importClaudePlugins?: boolean;
   permissions: { allow: string[] };
   /** Hashes of project .mcp.json files the user agreed to run. */

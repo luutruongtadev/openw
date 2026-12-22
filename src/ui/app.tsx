@@ -375,7 +375,7 @@ export function App(props: AppProps) {
           ['tools', [plural(skills.length, 'skill'), plural(mcp.status.filter((s) => s.state === 'connected').length, 'MCP server')].join(chalk.dim('  ·  '))],
         ].map(([k, v]) => `${chalk.dim(k.padEnd(8))}${v}`).join('\n'),
     },
-    ...mcp.status.filter((s) => s.state === 'failed').map((s): Item => ({ id: nextId.current++, kind: 'notice', text: paint.amber(`MCP "${s.name}" failed to connect: ${sanitize(s.error ?? '')}`) })),
+    ...mcp.status.filter((s) => s.state === 'failed' && !s.fromPlugin).map((s): Item => ({ id: nextId.current++, kind: 'notice', text: paint.amber(`MCP "${s.name}" failed to connect: ${sanitize(s.error ?? '')}`) })),
     ...(props.resumed ? [{ id: nextId.current++, kind: 'notice' as const, text: chalk.dim(`Resumed the last session (${plural(props.resumed, 'message')}).`) }] : []),
   ]);
   const add = (i: NewItem) => setItems((all) => [...all, { ...i, id: nextId.current++ }]);
@@ -525,12 +525,15 @@ export function App(props: AppProps) {
             ? skills.map((s) => `  /${s.name.padEnd(22)}  ${chalk.dim(`${skillModel(s) ? `[${skillModel(s)}] ` : ''}${oneLine(s.description, Math.max(columns - Math.max(s.name.length, 22) - 12, 20))}`)}`).join('\n')
             : chalk.dim('No skills yet. Add one at ~/.claude/skills/<name>/SKILL.md or .openw/skills/<name>/SKILL.md'),
         );
-      case 'mcp':
+      case 'mcp': {
+        const nameWidth = Math.max(...mcp.status.map((s) => s.name.length), 12);
+        const rank = (s: (typeof mcp.status)[number]) => ['connected', 'login', 'failed', 'disabled'].indexOf(s.state);
         return info(
           mcp.status.length
-            ? mcp.status.map((s) => `  ${s.state === 'connected' ? paint.green('✓') : s.state === 'failed' ? paint.red('✗') : '○'} ${s.name.padEnd(20)} ${chalk.dim(sanitize(s.error ?? (s.state === 'disabled' ? 'disabled' : plural(s.tools, 'tool'))))}`).join('\n')
+            ? [...mcp.status].sort((a, b) => rank(a) - rank(b)).map((s) => `  ${s.state === 'connected' ? paint.green('✓') : s.state === 'failed' ? paint.red('✗') : '○'} ${s.name.padEnd(nameWidth)}  ${chalk.dim(sanitize(s.error ?? (s.state === 'disabled' ? 'disabled' : s.state === 'login' ? `openw login ${s.name}` : plural(s.tools, 'tool'))))}`).join('\n')
             : chalk.dim('No MCP servers yet. Add "mcpServers" to ~/.openw/config.json or a .mcp.json in the project.'),
         );
+      }
       case 'help':
         return info(
           [

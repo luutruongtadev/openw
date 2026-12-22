@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import * as p from '@clack/prompts';
 import { Agent, Ledger, type Host, type Shared } from './agent.js';
-import { VERSION, configPath, defaultAlias, loadConfig, resolveModel, updateConfig } from './config.js';
-import { McpHub, collectServers, projectMcp } from './mcp.js';
+import { VERSION, configPath, defaultAlias, loadConfig, resolveModel, updateConfig, type Config } from './config.js';
+import { getAuth, openBrowser, parseCallback, setAuth } from './mcp-auth.js';
+import { McpHub, collectServers, expandEnv, login, projectMcp } from './mcp.js';
 import { Permissions, type Mode } from './permissions.js';
 import { SessionStore } from './session.js';
 import { addModel } from './setup.js';
@@ -22,6 +24,8 @@ const HELP = `openw - a terminal coding assistant that lets you pick the model f
   openw models             list configured models
   openw default <name>     set the default model
   openw remove <name>      remove a model
+  openw login [server]     log in to an MCP server
+  openw logout <server>    forget that login
   openw update             install the latest version
 
   -m, --model <name>       model to use
@@ -86,12 +90,10 @@ async function main(): Promise<void> {
 
   const mode: Mode = o.yolo ? 'yolo' : o.plan ? 'plan' : o['accept-edits'] ? 'acceptEdits' : 'default';
   const mcp = new McpHub();
-  const servers = collectServers(config, cwd);
+  const plugins = await enabledPlugins(config, cwd);
+  const servers = collectServers(config, cwd, plugins);
   if (tty && !o.print && Object.keys(servers).length) process.stderr.write(`Connecting ${Object.keys(servers).length} MCP servers…\r`);
-  const [plugins] = await Promise.all([
-    config.importClaudePlugins === false ? [] : listClaudePlugins(findClaude(config.claudePath), cwd),
-    mcp.connect(servers, cwd),
-  ]);
+  await mcp.connect(servers, cwd);
   const skills = [...loadSkills(cwd), ...loadPluginSkills(plugins)];
   const readable = skills.map((s) => s.pluginRoot ?? s.dir);
   const permissions = new Permissions(cwd, mode, config.permissions.allow, [...new Set(readable)]);
@@ -116,6 +118,59 @@ async function main(): Promise<void> {
   }
 }
 
+const enabledPlugins = async (config: Config, cwd: string) =>
+  config.importClaudePlugins === false ? [] : listClaudePlugins(findClaude(config.claudePath), cwd);
+
+async function mcpLogin(target: string | undefined, cwd: string, out: boolean): Promise<void> {
+  const config = loadConfig(cwd);
+  const servers = Object.entries(collectServers(config, cwd, await enabledPlugins(config, cwd))).filter(([, s]) => s.url && !s.disabled);
+  const loggedIn = (url: string) => !!getAuth(expandEnv(url)).tokens;
+  if (!target) {
+    if (!process.stdin.isTTY) throw new Error('Name a server: openw login <server>');
+    if (!servers.length) throw new Error('No MCP servers that use a login.');
+    const picked = await p.select({
+      message: 'Log in to which MCP server?',
+      options: servers.map(([value, s]) => ({ value, label: sanitize(value), hint: loggedIn(s.url!) ? 'logged in' : undefined })),
+      maxItems: 12,
+    });
+    if (p.isCancel(picked)) return;
+    target = picked;
+  }
+  const exact = servers.filter(([n]) => n === target);
+  const found = exact.length ? exact : servers.filter(([n]) => n.split(':').at(-1) === target);
+  if (found.length !== 1) {
+    throw new Error(found.length ? `Several servers match: ${found.map(([n]) => n).join(', ')}` : `No MCP server named "${target}". Available: ${servers.map(([n]) => n).join(', ') || '(none)'}`);
+  }
+  const [name, cfg] = found[0];
+  if (out) {
+    setAuth(expandEnv(cfg.url!), undefined);
+    return console.log(`Logged out of ${name} on this machine.`);
+  }
+
+  // Over SSH the browser cannot reach this machine, so its final address can be pasted instead.
+  let rl: ReturnType<typeof createInterface> | undefined;
+  try {
+    const tools = await login(cfg, (url, callback) => {
+      console.log(`Log in to ${name} in your browser. If it did not open, use this address:\n\n${sanitize(url.href)}\n`);
+      openBrowser(url);
+      if (!process.stdin.isTTY) return;
+      console.log('If the browser ends on a page that does not load, paste its address here and press enter.');
+      rl = createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        try {
+          callback.submit(parseCallback(line.trim(), callback.state));
+        } catch (e: any) {
+          console.log(e.message);
+        }
+      });
+    });
+    console.log(`Connected to ${name}: ${tools} tools. Restart openw to use them.`);
+  } finally {
+    rl?.close();
+  }
+}
+
 async function subcommand(args: string[], cwd: string): Promise<boolean> {
   const [name, target] = args;
   if (args.length === 1 && name === 'add') {
@@ -126,6 +181,10 @@ async function subcommand(args: string[], cwd: string): Promise<boolean> {
     if (process.platform === 'win32') throw new Error(`Update from WSL with: ${INSTALL}`);
     const { status } = spawnSync('bash', ['-c', `set -o pipefail; ${INSTALL}`], { stdio: ['ignore', 'inherit', 'inherit'] });
     if (status !== 0) throw new Error('The update failed. Your current version is unchanged.');
+    return true;
+  }
+  if ((name === 'login' && args.length <= 2) || (name === 'logout' && args.length === 2)) {
+    await mcpLogin(target, cwd, name === 'logout');
     return true;
   }
   if (args.length === 1 && name === 'models') {

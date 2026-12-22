@@ -17,7 +17,7 @@ export type Skill = {
   /** Only the user may start it (`disable-model-invocation`). */
   manualOnly?: boolean;
 };
-export type Plugin = { name: string; root: string };
+export type Plugin = { id: string; name: string; root: string };
 
 export function parseFrontmatter(raw: string): { meta: Record<string, any>; body: string } {
   const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw);
@@ -99,7 +99,7 @@ export function listClaudePlugins(claude: string | undefined, cwd: string): Prom
           resolve(
             list
               .filter((p) => p.enabled && typeof p.id === 'string' && typeof p.installPath === 'string')
-              .map((p) => ({ name: p.id.replace(/@[^@]*$/, ''), root: p.installPath })),
+              .map((p) => ({ id: p.id, name: p.id.replace(/@[^@]*$/, ''), root: p.installPath })),
           );
         } catch {
           resolve([]);

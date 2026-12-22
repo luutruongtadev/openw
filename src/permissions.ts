@@ -72,8 +72,9 @@ export class Permissions {
     this.remembered.add(key);
   }
 
+  /** McpCall reaches this only when it names no real tool; otherwise the tool inside it is judged. */
   decide(tool: string, input: Record<string, unknown>): Decision {
-    if (this.mode === 'yolo' || tool === 'Skill' || tool === 'Agent') return { kind: 'allow' };
+    if (this.mode === 'yolo' || tool === 'Skill' || tool === 'Agent' || tool === 'McpSearch' || tool === 'McpCall') return { kind: 'allow' };
     const target = path.resolve(this.cwd, expandHome(String(input.file_path ?? input.path ?? '.')));
 
     if (tool === 'Read' || tool === 'Glob' || tool === 'Grep') {
