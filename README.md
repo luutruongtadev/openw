@@ -11,13 +11,17 @@ Trợ lý code trong terminal, **bạn chọn model cho từng việc**: model r
 
 ## Cài đặt
 
-Cần Node.js 22 trở lên.
+macOS, Linux, hoặc Windows qua WSL:
 
 ```bash
-git clone https://github.com/luutruongtadev/openw && cd openw
-npm install && npm install -g .
+curl -fsSL https://raw.githubusercontent.com/luutruongtadev/openw/HEAD/install.sh | bash
 openw          # lần đầu sẽ hỏi để thêm model
 ```
+
+Không cần `sudo` hay cài sẵn Node.js: máy chưa có Node 22 trở lên thì trình cài đặt tải một bản riêng cho openw. App nằm ở `~/.local/share/openw`, lệnh ở `~/.local/bin/openw`.
+
+- Cập nhật: `openw update`
+- Gỡ: xoá `~/.local/share/openw` và `~/.local/bin/openw`. Cấu hình và API key nằm riêng ở `~/.openw`.
 
 Muốn dùng gói Claude: cài [Claude Code](https://code.claude.com/docs), chạy `claude` để đăng nhập, rồi chọn "Claude subscription" trong `openw add`.
 
@@ -99,10 +103,14 @@ Trong giao diện:
 - Chưa đọc được ảnh và PDF.
 - MCP server cần đăng nhập OAuth chưa dùng được; server dùng header/token thì được.
 - Skill nằm trong plugin của Claude Code chưa được nạp.
-- Trên Windows, tool `Bash` dùng Git Bash nếu có, không thì PowerShell. Phần Windows chưa được kiểm thử.
+- Trên Windows, tool `Bash` dùng Git Bash nếu có, không thì PowerShell. Phần Windows chưa được kiểm thử, nên dùng WSL.
 
 ## Phát triển
 
+Cần Node.js 22 trở lên.
+
 ```bash
+git clone https://github.com/luutruongtadev/openw && cd openw
+npm install
 npm test
 ```

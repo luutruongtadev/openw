@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import * as p from '@clack/prompts';
 import { Agent, Ledger, type Host, type Shared } from './agent.js';
@@ -10,6 +11,8 @@ import { addModel } from './setup.js';
 import { loadSkills } from './skills.js';
 import { sanitize } from './ui/markdown.js';
 
+const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/luutruongtadev/openw/HEAD/install.sh | bash';
+
 const HELP = `openw - a terminal coding assistant that lets you pick the model for each task
 
   openw [prompt]           open the app
@@ -18,6 +21,7 @@ const HELP = `openw - a terminal coding assistant that lets you pick the model f
   openw models             list configured models
   openw default <name>     set the default model
   openw remove <name>      remove a model
+  openw update             install the latest version
 
   -m, --model <name>       model to use
   -c, --continue           resume the latest session in this directory
@@ -111,6 +115,12 @@ async function subcommand(args: string[], cwd: string): Promise<boolean> {
   const [name, target] = args;
   if (args.length === 1 && name === 'add') {
     await addModel();
+    return true;
+  }
+  if (args.length === 1 && name === 'update') {
+    if (process.platform === 'win32') throw new Error(`Update from WSL with: ${INSTALL}`);
+    const { status } = spawnSync('bash', ['-c', `set -o pipefail; ${INSTALL}`], { stdio: ['ignore', 'inherit', 'inherit'] });
+    if (status !== 0) throw new Error('The update failed. Your current version is unchanged.');
     return true;
   }
   if (args.length === 1 && name === 'models') {
