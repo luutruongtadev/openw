@@ -1,6 +1,6 @@
 # openw
 
-Trợ lý code trong terminal, giao diện kiểu Claude Code, nhưng **bạn chọn model cho từng việc**: model rẻ cho việc nhỏ, model mạnh cho việc khó. Mọi model dùng chung một bộ skill, tool và MCP.
+Trợ lý code trong terminal, **bạn chọn model cho từng việc**: model rẻ cho việc nhỏ, model mạnh cho việc khó. Mọi model dùng chung một bộ skill, tool và MCP.
 
 | Nguồn | `type` | Cách trả tiền |
 |---|---|---|
@@ -19,7 +19,7 @@ npm install && npm install -g .
 openw          # lần đầu sẽ hỏi để thêm model
 ```
 
-Muốn dùng gói Claude: cài [Claude Code](https://code.claude.com/docs), chạy `claude` để đăng nhập, rồi chọn "Gói Claude" trong `openw add`.
+Muốn dùng gói Claude: cài [Claude Code](https://code.claude.com/docs), chạy `claude` để đăng nhập, rồi chọn "Claude subscription" trong `openw add`.
 
 ## Dùng
 
@@ -40,7 +40,7 @@ Trong giao diện:
 | `/<tên-skill>` | Chạy skill |
 | `/cost` | Token và chi phí theo từng model |
 | `/compact`, `/clear`, `/skills`, `/mcp`, `/help` | |
-| `shift+tab` | Hỏi quyền → tự nhận sửa file → chỉ đọc |
+| `shift+tab` | `ASK` (hỏi quyền) → `AUTO-EDIT` (tự nhận sửa file) → `PLAN` (chỉ đọc) |
 | `esc` | Dừng |
 | `alt+enter`, `ctrl+j`, hoặc `\` rồi `enter` | Xuống dòng |
 

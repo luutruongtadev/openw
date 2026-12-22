@@ -1,7 +1,7 @@
 {
   "name": "openw",
-  "version": "0.1.0",
-  "description": "Trợ lý code trong terminal, chọn model tuỳ việc: gói Claude, Claude API hoặc bất kỳ LLM nào. Dùng chung skill, tool, MCP.",
+  "version": "0.2.0",
+  "description": "Terminal coding assistant that lets you pick the model for each task: Claude subscription, Claude API or any LLM, with shared skills, tools and MCP.",
   "type": "module",
   "bin": {
     "openw": "dist/cli.js"

@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+export const VERSION = '0.2.0';
+
 export type ProviderType = 'claude-cli' | 'anthropic' | 'openai';
 
 export type ProviderConfig = {
@@ -74,7 +76,7 @@ export function readJson(file: string): any {
   try {
     return JSON.parse(raw.replace(/^\uFEFF/, ''));
   } catch (e: any) {
-    throw new Error(`${file} không phải JSON hợp lệ: ${e.message}`);
+    throw new Error(`${file} is not valid JSON: ${e.message}`);
   }
 }
 
@@ -123,21 +125,21 @@ export function resolveSecret(value: string | undefined, what: string): string |
   const env = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(value);
   if (!env) return value;
   const found = process.env[env[1]];
-  if (!found) throw new Error(`Chưa có biến môi trường ${env[1]} (API key của ${what}).`);
+  if (!found) throw new Error(`Environment variable ${env[1]} is not set (API key for ${what}).`);
   return found;
 }
 
 export function resolveModel(config: Config, alias: string): ResolvedModel {
   const model = config.models[alias];
   if (!model) {
-    throw new Error(`Không có model "${alias}". Đang có: ${Object.keys(config.models).join(', ') || '(trống)'}`);
+    throw new Error(`No model named "${alias}". Available: ${Object.keys(config.models).join(', ') || '(none)'}`);
   }
   const provider = config.providers[model.provider];
-  if (!provider) throw new Error(`Model "${alias}" trỏ tới provider "${model.provider}" chưa được khai báo.`);
+  if (!provider) throw new Error(`Model "${alias}" uses provider "${model.provider}", which is not configured.`);
   if (!['claude-cli', 'anthropic', 'openai'].includes(provider.type)) {
-    throw new Error(`Provider "${model.provider}" có type lạ: ${provider.type}`);
+    throw new Error(`Provider "${model.provider}" has an unknown type: ${provider.type}`);
   }
-  if (provider.type === 'openai' && !provider.baseUrl) throw new Error(`Provider "${model.provider}" thiếu baseUrl.`);
+  if (provider.type === 'openai' && !provider.baseUrl) throw new Error(`Provider "${model.provider}" has no baseUrl.`);
   return {
     ...model,
     alias,

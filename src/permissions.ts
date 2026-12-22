@@ -80,7 +80,7 @@ export class Permissions {
       if (isSecret(target)) return { kind: 'ask' };
       if ([this.cwd, ...this.readableDirs].some((d) => isInside(d, target))) return { kind: 'allow' };
       const dir = tool === 'Read' ? path.dirname(target) : target;
-      return this.askOrRemembered(`read:${dir}`, `đọc trong ${dir}`, tool, input);
+      return this.askOrRemembered(`read:${dir}`, `reading ${dir}`, tool, input);
     }
 
     if (this.mode === 'plan') {
@@ -93,9 +93,9 @@ export class Permissions {
     if (tool === 'Write' || tool === 'Edit') {
       const safe = isInside(this.cwd, target) && !isProtected(this.cwd, target);
       if (safe && this.mode === 'acceptEdits') return { kind: 'allow' };
-      return safe ? this.askOrRemembered('edit', 'sửa file trong thư mục này', tool, input) : { kind: 'ask' };
+      return safe ? this.askOrRemembered('edit', 'file edits in this directory', tool, input) : { kind: 'ask' };
     }
-    if (tool === 'Bash') return this.askOrRemembered(`bash:${input.command}`, 'đúng lệnh này', tool, input);
+    if (tool === 'Bash') return this.askOrRemembered(`bash:${input.command}`, 'this exact command', tool, input);
     if (tool === 'WebFetch') {
       let host = '';
       try {
@@ -103,14 +103,14 @@ export class Permissions {
       } catch {
         // The tool itself reports the bad URL.
       }
-      return this.askOrRemembered(`web:${host}`, `tải từ ${host}`, tool, input);
+      return this.askOrRemembered(`web:${host}`, `fetching from ${host}`, tool, input);
     }
     return this.askOrRemembered(`tool:${tool}`, tool, tool, input);
   }
 
   decideDelegation(model: string): Decision {
     if (this.mode === 'yolo') return { kind: 'allow' };
-    return this.askOrRemembered(`agent:${model}`, `giao việc cho ${model}`, 'Agent', {});
+    return this.askOrRemembered(`agent:${model}`, `delegating to ${model}`, 'Agent', {});
   }
 
   private askOrRemembered(key: string, label: string, tool: string, input: Record<string, unknown>): Decision {

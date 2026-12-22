@@ -278,7 +278,7 @@ export class Agent {
       signal.throwIfAborted();
     }
     this.history.push({ role: 'assistant', text: '[Stopped: step limit reached]', toolCalls: [] });
-    host.onNotice(`Đã dừng sau ${maxSteps} bước. Gõ "tiếp tục" để chạy tiếp, hoặc chỉnh "maxSteps" trong config.`);
+    host.onNotice(`Stopped after ${maxSteps} steps. Say "continue" to keep going, or raise "maxSteps" in the config.`);
     return '';
   }
 
@@ -431,7 +431,7 @@ export class Agent {
     if (model.type === 'claude-cli') return;
     const window = model.contextWindow ?? 128_000;
     if (this.contextTokens(model.alias) + incoming.length / 3.5 < window * 0.8) return;
-    this.shared.host.onNotice(`Ngữ cảnh gần đầy (${window.toLocaleString('en-US')} token), đang tóm tắt...`);
+    this.shared.host.onNotice(`Context is nearly full (${window.toLocaleString('en-US')} tokens). Summarizing…`);
     await this.compact(model.alias, signal, true);
   }
 
@@ -458,7 +458,7 @@ Summarize the conversation above, in its own language. Cover: what the user aske
       this.shared.ledger.add(model, res.usage);
       summary = res.text;
     }
-    if (!summary.trim()) throw new Error('Model không trả về bản tóm tắt; giữ nguyên lịch sử.');
+    if (!summary.trim()) throw new Error('The model returned no summary, so the conversation was left as it is.');
     const continuing = midTurn && this.history.at(-1)?.role !== 'assistant';
     this.reset();
     this.history.push({

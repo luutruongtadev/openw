@@ -1,8 +1,10 @@
 import { Box, Static, Text, useApp, useInput, usePaste, useWindowSize } from 'ink';
 import chalk from 'chalk';
+import os from 'node:os';
+import path from 'node:path';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Agent, AskAnswer, AskRequest, Host, Ledger } from '../agent.js';
-import { defaultAlias, updateConfig, type Config } from '../config.js';
+import { VERSION, defaultAlias, updateConfig, type Config } from '../config.js';
 import type { McpHub } from '../mcp.js';
 import type { Mode, Permissions } from '../permissions.js';
 import type { SessionStore } from '../session.js';
@@ -10,6 +12,7 @@ import { renderSkill, type Skill } from '../skills.js';
 import type { ToolCall, ToolResult } from '../types.js';
 import { backspace, edit, empty, insert, type Editor } from './editor.js';
 import { renderMarkdown, sanitize } from './markdown.js';
+import { color, gradient, meter, MODE_STYLE, paint } from './theme.js';
 
 type Item = { id: number; kind: 'banner' | 'user' | 'assistant' | 'tool' | 'notice' | 'error'; text: string; depth?: number; tag?: string };
 type NewItem = Omit<Item, 'id'>;
@@ -42,65 +45,74 @@ export type AppProps = {
   initialPrompt?: string;
 };
 
-const ACCENT = '#d97757';
 const COMMANDS: [string, string][] = [
-  ['model', 'chọn model (/model tên để đổi nhanh)'],
-  ['skills', 'liệt kê skill'],
-  ['mcp', 'trạng thái MCP server'],
-  ['cost', 'token và chi phí theo từng model'],
-  ['compact', 'tóm tắt hội thoại để giải phóng ngữ cảnh'],
-  ['clear', 'bắt đầu hội thoại mới'],
-  ['help', 'phím tắt và cách dùng'],
-  ['exit', 'thoát'],
+  ['model', 'switch model (/model name for a quick switch)'],
+  ['skills', 'list skills'],
+  ['mcp', 'MCP server status'],
+  ['cost', 'tokens and cost per model'],
+  ['compact', 'summarize the conversation to free up context'],
+  ['clear', 'start a new conversation'],
+  ['help', 'commands and shortcuts'],
+  ['exit', 'quit'],
 ];
 const MODES: Mode[] = ['default', 'acceptEdits', 'plan'];
-const MODE_LABEL: Record<Mode, string> = {
-  default: 'hỏi trước khi sửa/chạy',
-  acceptEdits: 'tự nhận sửa file',
-  plan: 'chỉ đọc, lập kế hoạch',
-  yolo: 'KHÔNG HỎI QUYỀN',
-};
-const SPINNER = ['·', '✢', '✳', '✶', '✻', '✽'];
+const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+/** A thick rule on the left edge: the one frame used for input and dialogs. */
+const BAR = { borderStyle: 'bold', borderTop: false, borderRight: false, borderBottom: false, paddingLeft: 1 } as const;
 
 const oneLine = (s: string, max = 100) => {
   const flat = sanitize(s).replace(/\s+/g, ' ').trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
 const kilo = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
-const usd = (n: number) => `$${n < 0.01 ? n.toFixed(4) : n.toFixed(2)}`;
+const usd = (n: number) => `$${n > 0 && n < 0.01 ? n.toFixed(4) : n.toFixed(2)}`;
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const toolLabel = (name: string) => name.replace(/^mcp__(.+?)__/, '$1 › ');
 
 export function describeCall(name: string, input: Record<string, unknown>): string {
-  if (name === 'Agent') return `Agent(${oneLine(`${input.model ? `${input.model}: ` : ''}${input.description ?? ''}`)})`;
+  if (name === 'Agent') return `${chalk.bold('Agent')} ${input.model ? `${paint.cyan(`@${oneLine(String(input.model))}`)} ` : ''}${oneLine(String(input.description ?? ''))}`;
   const main = input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.skill ?? (Object.keys(input).length ? JSON.stringify(input) : '');
-  const m = /^mcp__(.+?)__(.+)$/.exec(name);
-  return `${m ? `${m[1]}:${m[2]}` : name}(${oneLine(String(main))})`;
+  return `${chalk.bold(toolLabel(name))} ${oneLine(String(main))}`;
 }
 
-function resultPreview(r: ToolResult): string {
+/** `note` sits on the tool's own line; `body` goes underneath. */
+function resultPreview(call: ToolCall, r: ToolResult): { note?: string; body?: string } {
   const lines = sanitize(r.content).trimEnd().split('\n');
+  const i = call.input as Record<string, any>;
   if (!r.isError) {
-    if (r.name === 'Read') return `${lines.length} dòng`;
-    if (r.name === 'Skill') return 'đã nạp skill';
-    if (r.name === 'Grep' || r.name === 'Glob') return /^No (matches|files)/.test(lines[0]) ? 'không có kết quả' : `${lines.length} kết quả`;
+    if (r.name === 'Read') return { note: plural(lines.length, 'line') };
+    if (r.name === 'Skill') return { note: 'loaded' };
+    if (r.name === 'Grep' || r.name === 'Glob') return { note: /^No (matches|files)/.test(lines[0]) ? 'no results' : plural(lines.length, 'result') };
+    if (r.name === 'Write') return { note: paint.green(`+${String(i.content).split('\n').length}`) };
+    if (r.name === 'Edit') {
+      const [from, to] = [String(i.old_string), String(i.new_string)];
+      return {
+        note: `${paint.green(`+${to ? to.split('\n').length : 0}`)} ${paint.red(`-${from.split('\n').length}`)}`,
+        body: [diffLines('-', from, 6), to && diffLines('+', to, 6)].filter(Boolean).join('\n'),
+      };
+    }
   }
-  const shown = lines.slice(0, 4).map((l) => (l.length > 160 ? `${l.slice(0, 160)}…` : l));
-  return shown.join('\n') + (lines.length > 4 ? `\n… +${lines.length - 4} dòng` : '');
+  const shown = lines.slice(0, 5).map((l) => (l.length > 160 ? `${l.slice(0, 160)}…` : l));
+  const more = lines.length > 5 ? `\n… ${plural(lines.length - 5, 'more line')}` : '';
+  return { body: (r.isError ? paint.red : chalk.dim)(shown.join('\n') + more) };
 }
 
 function diffLines(prefix: '+' | '-', text: string, max: number): string {
   const lines = sanitize(text).split('\n');
-  const paint = prefix === '+' ? chalk.green : chalk.red;
-  return lines.slice(0, max).map((l) => paint(`${prefix} ${l}`)).join('\n') + (lines.length > max ? chalk.dim(`\n  … +${lines.length - max} dòng`) : '');
+  const tone = prefix === '+' ? paint.green : paint.red;
+  return lines.slice(0, max).map((l) => tone(`${prefix} ${l}`)).join('\n') + (lines.length > max ? chalk.dim(`\n  … ${plural(lines.length - max, 'more line')}`) : '');
 }
 
 function askPreview(req: AskRequest): string {
   const i = req.input as Record<string, any>;
   if (req.tool === 'Bash') return sanitize(String(i.command));
   if (req.tool === 'Edit') {
-    return `${sanitize(String(i.file_path))}${i.replace_all ? ' (mọi chỗ khớp)' : ''}\n${diffLines('-', String(i.old_string), 12)}\n${diffLines('+', String(i.new_string), 12)}`;
+    return `${sanitize(String(i.file_path))}${i.replace_all ? ' (every match)' : ''}\n${diffLines('-', String(i.old_string), 12)}\n${diffLines('+', String(i.new_string), 12)}`;
   }
   if (req.tool === 'Write') return `${sanitize(String(i.file_path))}\n${diffLines('+', String(i.content), 16)}`;
-  if (req.tool === 'Agent') return `Giao cho model ${i.model}: ${oneLine(String(i.prompt), 400)}`;
+  if (req.tool === 'Agent') return `Delegate to ${i.model}: ${oneLine(String(i.prompt), 400)}`;
   const main = i.url ?? i.file_path ?? i.path;
   if (main && !req.tool.startsWith('mcp__')) return sanitize(String(main));
   const json = sanitize(JSON.stringify(i, null, 2));
@@ -112,30 +124,28 @@ function Row({ item }: { item: Item }) {
   switch (item.kind) {
     case 'banner':
       return (
-        <Box borderStyle="round" borderColor={ACCENT} paddingX={1} alignSelf="flex-start">
+        <Box marginTop={1} marginLeft={2}>
           <Text>{item.text}</Text>
         </Box>
       );
     case 'user':
       return (
-        <Box marginTop={1}>
-          <Text color="gray">{'> '}</Text>
-          <Text>{item.text}</Text>
-          {item.tag && <Text color={ACCENT}>{`  @${item.tag}`}</Text>}
+        <Box {...BAR} borderColor={color.muted} marginTop={1}>
+          <Text bold>{item.text}</Text>
+          {item.tag && <Text color={color.cyan}>{`  @${item.tag}`}</Text>}
         </Box>
       );
     case 'assistant':
       return (
-        <Box marginTop={1} marginLeft={indent}>
-          <Text color={ACCENT}>{'● '}</Text>
-          <Box flexShrink={1}><Text>{renderMarkdown(sanitize(item.text))}</Text></Box>
+        <Box marginTop={1} marginLeft={indent + 2}>
+          <Text>{renderMarkdown(sanitize(item.text))}</Text>
         </Box>
       );
     case 'tool':
     case 'notice':
     case 'error':
       return (
-        <Box marginTop={1} marginLeft={indent}>
+        <Box marginTop={1} marginLeft={indent + 2}>
           <Text>{item.text}</Text>
         </Box>
       );
@@ -145,14 +155,14 @@ function Row({ item }: { item: Item }) {
 function Working({ startedAt, received, label }: { startedAt: number; received: () => number; label: string }) {
   const [frame, setFrame] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setFrame((f) => f + 1), 120);
+    const t = setInterval(() => setFrame((f) => f + 1), 90);
     return () => clearInterval(t);
   }, []);
   const tokens = Math.round(received() / 3.5);
   return (
-    <Box marginTop={1}>
-      <Text color={ACCENT}>{`${SPINNER[frame % SPINNER.length]} ${label}… `}</Text>
-      <Text dimColor>{`(${Math.round((Date.now() - startedAt) / 1000)}s${tokens ? ` · ↓ ~${kilo(tokens)} token` : ''} · esc để dừng)`}</Text>
+    <Box marginTop={1} marginLeft={2}>
+      <Text>{`${paint.accent(SPINNER[frame % SPINNER.length])} ${gradient(label, -frame / 24)}  `}</Text>
+      <Text dimColor>{`${Math.round((Date.now() - startedAt) / 1000)}s${tokens ? `  ↓ ${kilo(tokens)} tokens` : ''}  esc to stop`}</Text>
     </Box>
   );
 }
@@ -178,9 +188,9 @@ function Select<T>({ options, initial = 0, onSelect, onCancel, max = 12 }: {
       {options.slice(from, from + max).map((o, k) => {
         const on = from + k === index;
         return (
-          <Text key={from + k} wrap="truncate-end" color={on ? ACCENT : undefined}>
-            {`${on ? '❯' : ' '} ${from + k + 1}. ${o.label}`}
-            {o.hint && <Text dimColor>{`  ${o.hint}`}</Text>}
+          <Text key={from + k} wrap="truncate-end" color={on ? color.accent : undefined} bold={on}>
+            {`${on ? '›' : ' '} ${from + k + 1}  ${o.label}`}
+            {o.hint && <Text color={color.muted} bold={false}>{`  ${o.hint}`}</Text>}
           </Text>
         );
       })}
@@ -191,18 +201,21 @@ function Select<T>({ options, initial = 0, onSelect, onCancel, max = 12 }: {
 function AskDialog({ pending, onFeedback }: { pending: Pending; onFeedback: () => void }) {
   const { req, resolve } = pending;
   const options: Option<'yes' | 'always' | 'no'>[] = [
-    { label: 'Đồng ý', value: 'yes' },
-    ...(req.remember ? [{ label: `Đồng ý, không hỏi lại trong phiên này: ${oneLine(req.remember.label, 60)}`, value: 'always' as const }] : []),
-    { label: 'Không, và nói cho model biết cần làm gì khác', hint: '(esc)', value: 'no' },
+    { label: 'Allow once', value: 'yes' },
+    ...(req.remember ? [{ label: `Allow for this session: ${oneLine(req.remember.label, 60)}`, value: 'always' as const }] : []),
+    { label: 'Decline and say what to do instead', hint: 'esc', value: 'no' },
   ];
   const { rows } = useWindowSize();
   const preview = askPreview(req).split('\n');
   const room = Math.max(rows - 14, 4);
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={ACCENT} paddingX={1} marginTop={1}>
-      <Text bold>{`${req.depth ? 'Agent phụ muốn dùng ' : 'Cho phép '}${req.tool.replace(/^mcp__(.+?)__/, '$1:')}?`}</Text>
-      <Box marginY={1} marginLeft={1}>
-        <Text>{preview.slice(0, room).join('\n') + (preview.length > room ? chalk.yellow(`\n… còn ${preview.length - room} dòng chưa hiển thị`) : '')}</Text>
+    <Box flexDirection="column" {...BAR} borderColor={color.amber} marginTop={1}>
+      <Text>
+        <Text bold color={color.amber}>Permission needed</Text>
+        {`  ${req.depth ? 'sub-agent · ' : ''}${toolLabel(req.tool)}`}
+      </Text>
+      <Box marginY={1}>
+        <Text>{preview.slice(0, room).join('\n') + (preview.length > room ? paint.amber(`\n… ${plural(preview.length - room, 'line')} not shown`) : '')}</Text>
       </Box>
       <Select
         options={options}
@@ -213,7 +226,7 @@ function AskDialog({ pending, onFeedback }: { pending: Pending; onFeedback: () =
   );
 }
 
-function Prompt({ active, history, suggest, onSubmit, onEscape, onCycleMode, onExit, placeholder }: {
+function Prompt({ active, history, suggest, onSubmit, onEscape, onCycleMode, onExit, placeholder, accent, status }: {
   active: boolean;
   history: string[];
   suggest: (text: string) => { insert: string; label: string; hint: string }[];
@@ -222,6 +235,8 @@ function Prompt({ active, history, suggest, onSubmit, onEscape, onCycleMode, onE
   onCycleMode: () => void;
   onExit: () => void;
   placeholder: string;
+  accent: string;
+  status: string;
 }) {
   // Several key events can arrive in one tick (IMEs send backspaces plus the new letter), so the ref is the source of truth.
   const ref = useRef<Editor>(empty);
@@ -324,20 +339,18 @@ function Prompt({ active, history, suggest, onSubmit, onEscape, onCycleMode, onE
   const from = Math.max(0, pick - 7);
   return (
     <Box flexDirection="column">
-      <Box borderStyle="round" borderColor="gray" paddingX={1}>
-        <Text color={ACCENT}>{'> '}</Text>
-        <Box flexGrow={1}>
-          {text ? (
-            <Text>{text.slice(0, cursor) + chalk.inverse(under) + rest}</Text>
-          ) : (
-            <Text>{chalk.inverse(' ') + chalk.dim(placeholder)}</Text>
-          )}
-        </Box>
+      <Box {...BAR} borderColor={accent} flexDirection="column">
+        {text ? (
+          <Text>{text.slice(0, cursor) + chalk.inverse(under) + rest}</Text>
+        ) : (
+          <Text>{chalk.inverse(placeholder[0]) + chalk.dim(placeholder.slice(1))}</Text>
+        )}
+        <Box marginTop={1}><Text wrap="truncate-end">{status}</Text></Box>
       </Box>
       {items.slice(from, from + 8).map((s, k) => (
-        <Text key={s.label} wrap="truncate-end" color={from + k === pick ? ACCENT : undefined}>
-          {`  ${s.label.padEnd(24)}`}
-          <Text dimColor>{s.hint}</Text>
+        <Text key={s.label} wrap="truncate-end" color={from + k === pick ? color.accent : undefined} bold={from + k === pick}>
+          {`${from + k === pick ? '›' : ' '} ${s.label.padEnd(22)}`}
+          <Text color={color.muted} bold={false}>{s.hint}</Text>
         </Text>
       ))}
     </Box>
@@ -354,11 +367,15 @@ export function App(props: AppProps) {
       id: 0,
       kind: 'banner',
       text:
-        `${chalk.hex(ACCENT)('✻')} ${chalk.bold('openw')}\n\n` +
-        chalk.dim(`${cwd}\n${Object.keys(config.models).length} model · ${skills.length} skill · ${mcp.status.filter((s) => s.state === 'connected').length} MCP\n/help để xem cách dùng`),
+        `${chalk.bold(gradient('◆ openw'))}  ${chalk.dim(VERSION)}\n\n` +
+        [
+          ['model', `${props.alias}  ${chalk.dim(config.models[props.alias]?.model ?? '')}`],
+          ['path', cwd.startsWith(os.homedir() + path.sep) ? `~${cwd.slice(os.homedir().length)}` : cwd],
+          ['tools', [plural(skills.length, 'skill'), plural(mcp.status.filter((s) => s.state === 'connected').length, 'MCP server')].join(chalk.dim('  ·  '))],
+        ].map(([k, v]) => `${chalk.dim(k.padEnd(8))}${v}`).join('\n'),
     },
-    ...mcp.status.filter((s) => s.state === 'failed').map((s): Item => ({ id: nextId.current++, kind: 'notice', text: chalk.yellow(`MCP "${s.name}" không kết nối được: ${sanitize(s.error ?? '')}`) })),
-    ...(props.resumed ? [{ id: nextId.current++, kind: 'notice' as const, text: chalk.dim(`Tiếp tục phiên trước (${props.resumed} tin nhắn).`) }] : []),
+    ...mcp.status.filter((s) => s.state === 'failed').map((s): Item => ({ id: nextId.current++, kind: 'notice', text: paint.amber(`MCP "${s.name}" failed to connect: ${sanitize(s.error ?? '')}`) })),
+    ...(props.resumed ? [{ id: nextId.current++, kind: 'notice' as const, text: chalk.dim(`Resumed the last session (${plural(props.resumed, 'message')}).`) }] : []),
   ]);
   const add = (i: NewItem) => setItems((all) => [...all, { ...i, id: nextId.current++ }]);
   const [alias, setAliasState] = useState(props.alias);
@@ -407,11 +424,15 @@ export function App(props: AppProps) {
       },
       onToolEnd(call, result, depth) {
         setRunning((r) => r.filter((x) => x.key !== call));
-        const dot = result.isError ? chalk.red('●') : chalk.green('●');
-        const body = resultPreview(result).split('\n').map((l, i) => (i ? '     ' : '  ⎿  ') + l).join('\n');
-        add({ kind: 'tool', depth, text: `${dot} ${chalk.bold(describeCall(call.name, call.input))}\n${result.isError ? chalk.red(body) : chalk.dim(body)}` });
+        const mark = result.isError ? paint.red('✗') : paint.green('✓');
+        const { note, body } = resultPreview(call, result);
+        add({
+          kind: 'tool',
+          depth,
+          text: `${mark} ${describeCall(call.name, call.input)}${note ? chalk.dim('  · ') + note : ''}${body ? `\n${body.split('\n').map((l) => `  ${l}`).join('\n')}` : ''}`,
+        });
       },
-      onNotice: (text) => add({ kind: 'notice', text: chalk.yellow(sanitize(text)) }),
+      onNotice: (text) => add({ kind: 'notice', text: paint.amber(sanitize(text)) }),
       ask(req, signal) {
         return new Promise<AskAnswer>((done) => {
           const resolve = (a: AskAnswer) => {
@@ -434,8 +455,8 @@ export function App(props: AppProps) {
     try {
       await job(controller.signal);
     } catch (e: any) {
-      if (controller.signal.aborted) add({ kind: 'notice', text: chalk.dim('⎿ Đã dừng. Bạn muốn làm gì tiếp?') });
-      else add({ kind: 'error', text: chalk.red(`✗ ${sanitize(String(e?.message ?? e))}`) });
+      if (controller.signal.aborted) add({ kind: 'notice', text: chalk.dim('Stopped. What next?') });
+      else add({ kind: 'error', text: paint.red(`✗ ${sanitize(String(e?.message ?? e))}`) });
     } finally {
       clearTimeout(flushTimer.current);
       flushTimer.current = undefined;
@@ -447,7 +468,7 @@ export function App(props: AppProps) {
       try {
         session.save(agent.state, aliasRef.current);
       } catch (e: any) {
-        add({ kind: 'error', text: chalk.red(`Không lưu được phiên: ${e.message}`) });
+        add({ kind: 'error', text: paint.red(`Could not save the session: ${e.message}`) });
       }
     }
     // Slash commands finish at once, so keep going until a queued line starts real work.
@@ -457,13 +478,19 @@ export function App(props: AppProps) {
 
   const ask = (shown: string, prompt: string, model: string) => {
     add({ kind: 'user', text: shown, tag: model !== aliasRef.current ? model : undefined });
-    void work(model, (signal) => agent.turn(prompt, model, signal));
+    void work('Working', async (signal) => {
+      const began = Date.now();
+      const before = ledger.cost;
+      await agent.turn(prompt, model, signal);
+      const spent = ledger.cost - before;
+      add({ kind: 'notice', text: chalk.dim([model, `${((Date.now() - began) / 1000).toFixed(1)}s`, ...(spent ? [usd(spent)] : [])].join(' · ')) });
+    });
   };
 
   const chooseModel = (a: string) => {
-    if (!config.models[a]) return add({ kind: 'error', text: chalk.red(`Không có model "${a}". Đang có: ${Object.keys(config.models).join(', ')}`) });
+    if (!config.models[a]) return add({ kind: 'error', text: paint.red(`No model named "${a}". Available: ${Object.keys(config.models).join(', ')}`) });
     setAlias(a);
-    add({ kind: 'notice', text: chalk.dim(`⎿ Đang dùng ${a} (${config.models[a].model})`) });
+    add({ kind: 'notice', text: chalk.dim(`Now using ${a} (${config.models[a].model})`) });
   };
 
   const command = (text: string): void => {
@@ -476,52 +503,52 @@ export function App(props: AppProps) {
       case 'clear':
         agent.reset();
         session.startNew();
-        return info(chalk.dim('⎿ Đã bắt đầu hội thoại mới.'));
+        return info(chalk.dim('New conversation.'));
       case 'model':
         return rest ? chooseModel(rest.trim()) : setPicking(true);
       case 'compact':
-        return void work('tóm tắt', async (signal) => {
+        return void work('Summarizing', async (signal) => {
           await agent.compact(aliasRef.current, signal);
-          info(chalk.dim('⎿ Đã tóm tắt hội thoại.'));
+          info(chalk.dim('Conversation summarized.'));
         });
       case 'cost': {
         const lines = [...ledger.rows].map(([a, r]) => {
-          const cost = r.subscription ? 'theo gói' : r.priced ? usd(r.cost) : 'chưa khai báo giá';
-          return `  ${a.padEnd(18)} ${cost.padEnd(18)} vào ${kilo(r.usage.input + r.usage.cacheWrite)} · cache ${kilo(r.usage.cacheRead)} · ra ${kilo(r.usage.output)}`;
+          const cost = r.subscription ? 'subscription' : r.priced ? usd(r.cost) : 'no price set';
+          return `  ${a.padEnd(18)} ${cost.padEnd(18)} in ${kilo(r.usage.input + r.usage.cacheWrite)} · cached ${kilo(r.usage.cacheRead)} · out ${kilo(r.usage.output)}`;
         });
-        return info(lines.length ? `${lines.join('\n')}\n  ${chalk.bold(`Tổng ước tính: ${usd(ledger.cost)}`)}` : chalk.dim('Chưa gọi model nào trong lần mở này.'));
+        return info(lines.length ? `${lines.join('\n')}\n  ${chalk.bold(`Estimated total: ${usd(ledger.cost)}`)}` : chalk.dim('No model calls yet.'));
       }
       case 'skills':
         return info(
           skills.length
             ? skills.map((s) => `  /${s.name.padEnd(22)} ${chalk.dim(`${skillModel(s) ? `[${skillModel(s)}] ` : ''}${oneLine(s.description, Math.max(columns - 34, 30))}`)}`).join('\n')
-            : chalk.dim('Chưa có skill. Đặt vào ~/.claude/skills/<tên>/SKILL.md hoặc .openw/skills/<tên>/SKILL.md'),
+            : chalk.dim('No skills yet. Add one at ~/.claude/skills/<name>/SKILL.md or .openw/skills/<name>/SKILL.md'),
         );
       case 'mcp':
         return info(
           mcp.status.length
-            ? mcp.status.map((s) => `  ${s.state === 'connected' ? chalk.green('✓') : s.state === 'failed' ? chalk.red('✗') : '○'} ${s.name.padEnd(20)} ${chalk.dim(sanitize(s.error ?? (s.state === 'disabled' ? 'đã tắt' : `${s.tools} tool`)))}`).join('\n')
-            : chalk.dim('Chưa có MCP server. Khai báo "mcpServers" trong ~/.openw/config.json hoặc .mcp.json của dự án.'),
+            ? mcp.status.map((s) => `  ${s.state === 'connected' ? paint.green('✓') : s.state === 'failed' ? paint.red('✗') : '○'} ${s.name.padEnd(20)} ${chalk.dim(sanitize(s.error ?? (s.state === 'disabled' ? 'disabled' : plural(s.tools, 'tool'))))}`).join('\n')
+            : chalk.dim('No MCP servers yet. Add "mcpServers" to ~/.openw/config.json or a .mcp.json in the project.'),
         );
       case 'help':
         return info(
           [
             ...COMMANDS.map(([c, d]) => `  /${c.padEnd(12)} ${chalk.dim(d)}`),
-            `  /${'<skill>'.padEnd(12)} ${chalk.dim('chạy một skill')}`,
-            `  @${'<model>'.padEnd(12)} ${chalk.dim('hỏi riêng câu này bằng model khác, vd: @re tóm tắt README')}`,
+            `  /${'<skill>'.padEnd(12)} ${chalk.dim('run a skill')}`,
+            `  @${'<model>'.padEnd(12)} ${chalk.dim('use another model for one message, e.g. @cheap summarize the README')}`,
             '',
-            chalk.dim('  shift+tab đổi chế độ quyền · esc dừng · ↑↓ câu đã gõ · alt+enter hoặc \\ + enter xuống dòng'),
-            chalk.dim('  Thêm model: chạy `openw add` ngoài terminal'),
+            chalk.dim('  shift+tab permission mode · esc stop · ↑↓ history · alt+enter or \\ + enter new line'),
+            chalk.dim('  Add a model: run `openw add` in your shell'),
           ].join('\n'),
         );
     }
     const skill = skills.find((s) => s.name === name);
-    if (!skill) return add({ kind: 'error', text: chalk.red(`Không có lệnh hay skill "/${name}". Gõ /help.`) });
+    if (!skill) return add({ kind: 'error', text: paint.red(`No command or skill named "/${name}". Try /help.`) });
     let body: string;
     try {
       body = renderSkill(skill, rest.trim());
     } catch (e: any) {
-      return add({ kind: 'error', text: chalk.red(e.message) });
+      return add({ kind: 'error', text: paint.red(e.message) });
     }
     ask(text, `The user invoked the skill "${skill.name}". Follow these instructions:\n\n${body}`, skillModel(skill) ?? aliasRef.current);
   };
@@ -590,6 +617,7 @@ export function App(props: AppProps) {
   const dialog = !feedbackFor && asks[0];
   const context = agent.contextTokens(alias);
   const window = config.models[alias]?.contextWindow ?? 128_000;
+  const ratio = Math.min(context / window, 1);
   const isCli = config.providers[config.models[alias]?.provider]?.type === 'claude-cli';
   const tailRows = Math.max(rows - 14, 4);
   const tail = useMemo(() => {
@@ -611,24 +639,23 @@ export function App(props: AppProps) {
     <Box flexDirection="column">
       <Static items={items}>{(item) => <Row key={item.id} item={item} />}</Static>
       {tail && (
-        <Box marginTop={1}>
-          <Text color={ACCENT}>{'● '}</Text>
-          <Box flexShrink={1}><Text>{tail}</Text></Box>
+        <Box marginTop={1} marginLeft={2}>
+          <Text>{tail}</Text>
         </Box>
       )}
       {running.slice(-6).map((r, i) => (
-        <Box key={i} marginLeft={r.depth * 2}>
-          <Text wrap="truncate-end"><Text dimColor>○ </Text>{describeCall(r.key.name, r.key.input)}</Text>
+        <Box key={i} marginLeft={r.depth * 2 + 2} marginTop={i ? 0 : 1}>
+          <Text wrap="truncate-end"><Text color={color.accent}>◌ </Text>{describeCall(r.key.name, r.key.input)}</Text>
         </Box>
       ))}
       {busy && !dialog && <Working startedAt={busy.since} received={() => received.current} label={busy.label} />}
-      {queued.map((q, i) => <Text key={i} dimColor>{`  chờ: ${oneLine(q)}`}</Text>)}
+      {queued.map((q, i) => <Text key={i} dimColor>{`  queued  ${oneLine(q)}`}</Text>)}
       {dialog ? (
         <AskDialog key={dialog.id} pending={dialog} onFeedback={() => setFeedbackFor(dialog)} />
       ) : picking ? (
-        <Box flexDirection="column" borderStyle="round" borderColor={ACCENT} paddingX={1} marginTop={1}>
-          <Text bold>Chọn model</Text>
-          <Box marginTop={1}>
+        <Box flexDirection="column" {...BAR} borderColor={color.accent} marginTop={1}>
+          <Text bold color={color.accent}>Switch model</Text>
+          <Box marginY={1}>
             <Select
               options={Object.entries(config.models).map(([a, m]) => ({
                 label: a.padEnd(16),
@@ -647,7 +674,7 @@ export function App(props: AppProps) {
               onCancel={() => setPicking(false)}
             />
           </Box>
-          <Text dimColor>Enter để chọn và đặt làm mặc định · Esc để thoát</Text>
+          <Text dimColor>enter select and make default · esc cancel</Text>
         </Box>
       ) : (
         <Box marginTop={1} flexDirection="column">
@@ -660,14 +687,17 @@ export function App(props: AppProps) {
             onEscape={() => (feedbackFor || abort.current ? stop() : undefined)}
             onCycleMode={cycleMode}
             onExit={tryExit}
-            placeholder={feedbackFor ? 'Nên làm gì khác? (esc để dừng hẳn)' : 'Hỏi gì đó, / để xem lệnh, @ để chọn model cho câu này'}
+            accent={feedbackFor ? color.amber : MODE_STYLE[mode].color}
+            status={`${chalk.hex(MODE_STYLE[mode].color).bold(MODE_STYLE[mode].label)}  ${alias}  ${chalk.dim(config.models[alias]?.model ?? '')}`}
+            placeholder={feedbackFor ? 'What should it do instead?' : 'Ask anything…'}
           />
-          <Box justifyContent="space-between" paddingX={1}>
-            <Text color={mode === 'yolo' ? 'red' : undefined} dimColor={mode === 'default'} wrap="truncate-end">
-              {exitHint ? 'Nhấn ctrl+c lần nữa để thoát' : `${MODE_LABEL[mode]} (shift+tab)`}
-            </Text>
+          <Box justifyContent="space-between" marginTop={1} paddingLeft={2}>
             <Text dimColor wrap="truncate-end">
-              {`${alias} · ${isCli ? 'gói Claude' : `${Math.min(Math.round((context / window) * 100), 100)}% ngữ cảnh`} · ${usd(ledger.cost)}`}
+              {exitHint ? 'Press ctrl+c again to quit' : feedbackFor ? 'enter send · esc stop' : '/ commands   @ model   shift+tab mode'}
+            </Text>
+            <Text wrap="truncate-end">
+              {isCli ? chalk.dim('subscription') : `${meter(ratio)} ${chalk.dim(`${Math.round(ratio * 100)}%`)}`}
+              {chalk.dim(`   ${usd(ledger.cost)}`)}
             </Text>
           </Box>
         </Box>

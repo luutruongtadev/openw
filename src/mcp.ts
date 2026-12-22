@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { readJson, type Config, type McpServerConfig } from './config.js';
+import { VERSION, readJson, type Config, type McpServerConfig } from './config.js';
 import type { ToolDef } from './types.js';
 
 export type McpStatus = { name: string; state: 'connected' | 'failed' | 'disabled'; tools: number; error?: string };
@@ -55,7 +55,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return Promise.race([
     p,
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${what}: quá ${ms / 1000}s`)), ms);
+      timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms / 1000}s`)), ms);
     }),
   ]).finally(() => clearTimeout(timer));
 }
@@ -70,7 +70,7 @@ export class McpHub {
     const results = await Promise.all(
       Object.entries(servers).map(async ([name, cfg]) => {
         if (cfg.disabled) return { name, state: 'disabled' as const, list: [] };
-        const client = new Client({ name: 'openw', version: '0.1.0' });
+        const client = new Client({ name: 'openw', version: VERSION });
         try {
           return await withTimeout(
             (async () => {
@@ -86,7 +86,7 @@ export class McpHub {
               return { name, state: 'connected' as const, list };
             })(),
             30_000,
-            'kết nối MCP',
+            'connection',
           );
         } catch (e: any) {
           client.close().catch(() => {});
@@ -113,7 +113,7 @@ export class McpHub {
       const requestInit = { headers: expandAll(cfg.headers) };
       return cfg.type === 'sse' ? new SSEClientTransport(url, { requestInit }) : new StreamableHTTPClientTransport(url, { requestInit });
     }
-    if (!cfg.command) throw new Error('thiếu "command" hoặc "url"');
+    if (!cfg.command) throw new Error('missing "command" or "url"');
     return new StdioClientTransport({
       command: expandEnv(cfg.command),
       args: (cfg.args ?? []).map(expandEnv),

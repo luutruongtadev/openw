@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import * as p from '@clack/prompts';
 import { Agent, Ledger, type Host, type Shared } from './agent.js';
-import { configPath, defaultAlias, loadConfig, resolveModel, updateConfig } from './config.js';
+import { VERSION, configPath, defaultAlias, loadConfig, resolveModel, updateConfig } from './config.js';
 import { McpHub, collectServers, projectMcp } from './mcp.js';
 import { Permissions, type Mode } from './permissions.js';
 import { SessionStore } from './session.js';
@@ -10,23 +10,23 @@ import { addModel } from './setup.js';
 import { loadSkills } from './skills.js';
 import { sanitize } from './ui/markdown.js';
 
-const HELP = `openw - trợ lý code trong terminal, chọn model tuỳ việc
+const HELP = `openw - a terminal coding assistant that lets you pick the model for each task
 
-  openw [câu hỏi]          mở giao diện
-  openw -p "câu hỏi"       chạy một lần rồi in kết quả (nhận thêm dữ liệu từ stdin)
-  openw add                thêm model / nhà cung cấp
-  openw models             liệt kê model đã cấu hình
-  openw default <tên>      đặt model mặc định
-  openw remove <tên>       xoá model
+  openw [prompt]           open the app
+  openw -p "prompt"        run once and print the answer (also reads stdin)
+  openw add                add a model or provider
+  openw models             list configured models
+  openw default <name>     set the default model
+  openw remove <name>      remove a model
 
-  -m, --model <tên>        chọn model
-  -c, --continue           tiếp tục phiên gần nhất của thư mục này
-      --accept-edits       tự nhận sửa file trong thư mục
-      --plan               chỉ đọc, không sửa hay chạy lệnh
-      --yolo               không hỏi quyền gì cả (cẩn thận)
+  -m, --model <name>       model to use
+  -c, --continue           resume the latest session in this directory
+      --accept-edits       apply file edits in this directory without asking
+      --plan               read only: no edits, no commands
+      --yolo               never ask for permission (careful)
   -h, --help   -v, --version
 
-Cấu hình: ${configPath()}`;
+Config: ${configPath()}`;
 
 async function main(): Promise<void> {
   const { values: o, positionals } = parseArgs({
@@ -43,16 +43,16 @@ async function main(): Promise<void> {
     },
   });
   if (o.help) return console.log(HELP);
-  if (o.version) return console.log('0.1.0');
+  if (o.version) return console.log(VERSION);
 
   const cwd = process.cwd();
   if (!o.print && (await subcommand(positionals, cwd))) return;
 
   const tty = process.stdin.isTTY && process.stdout.isTTY;
-  if (!o.print && !tty) throw new Error('Giao diện cần chạy trong terminal. Dùng `openw -p "..."` khi chạy từ script.');
+  if (!o.print && !tty) throw new Error('The app needs a terminal. Use `openw -p "..."` in scripts.');
   let config = loadConfig(cwd);
   if (!defaultAlias(config)) {
-    if (o.print) throw new Error('Chưa có model nào. Chạy `openw add` trước.');
+    if (o.print) throw new Error('No models yet. Run `openw add` first.');
     if (!(await addModel())) return;
     config = loadConfig(cwd);
   }
@@ -60,11 +60,11 @@ async function main(): Promise<void> {
   const project = projectMcp(cwd);
   if (project && !config.trustedMcp.includes(project.hash)) {
     const names = Object.keys(project.servers);
-    if (o.print) console.error(`Bỏ qua .mcp.json của dự án (chưa được tin cậy): ${names.join(', ')}. Mở \`openw\` một lần để duyệt.`);
+    if (o.print) console.error(`Skipping this project's .mcp.json (not trusted yet): ${names.join(', ')}. Open \`openw\` once to review it.`);
     else {
       const lines = Object.entries(project.servers).map(([n, s]) => sanitize(`${n}: ${s.url ?? [s.command, ...(s.args ?? [])].join(' ')}`));
-      p.note(lines.join('\n'), 'Dự án này muốn chạy các MCP server sau');
-      const ok = await p.confirm({ message: 'Tin và chạy chúng?', initialValue: false });
+      p.note(lines.join('\n'), 'This project wants to run these MCP servers');
+      const ok = await p.confirm({ message: 'Trust and run them?', initialValue: false });
       if (ok === true) {
         updateConfig((c) => c.trustedMcp.push(project.hash));
         config.trustedMcp.push(project.hash);
@@ -74,7 +74,7 @@ async function main(): Promise<void> {
 
   const session = new SessionStore(cwd);
   const saved = o.continue ? session.resumeLatest() : undefined;
-  if (o.continue && !saved) console.error('Chưa có phiên nào trong thư mục này, bắt đầu phiên mới.');
+  if (o.continue && !saved) console.error('No earlier session in this directory. Starting a new one.');
   const alias = o.model ?? (saved && config.models[saved.alias] ? saved.alias : defaultAlias(config)!);
   // In the UI a missing key only matters once that model is used, but a wrong name is a typo to report now.
   if (o.print || !config.models[alias]) resolveModel(config, alias);
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
   const permissions = new Permissions(cwd, mode, config.permissions.allow, skills.map((s) => s.dir));
   const mcp = new McpHub();
   const servers = collectServers(config, cwd);
-  if (tty && !o.print && Object.keys(servers).length) process.stderr.write(`Đang kết nối ${Object.keys(servers).length} MCP server...\r`);
+  if (tty && !o.print && Object.keys(servers).length) process.stderr.write(`Connecting ${Object.keys(servers).length} MCP servers…\r`);
   await mcp.connect(servers, cwd);
   if (tty && !o.print) process.stderr.write('\x1b[2K\r');
   const base = { config, cwd, skills, mcp, permissions, ledger: new Ledger() };
@@ -116,7 +116,7 @@ async function subcommand(args: string[], cwd: string): Promise<boolean> {
   if (args.length === 1 && name === 'models') {
     const config = loadConfig(cwd);
     const current = defaultAlias(config);
-    if (!current) console.log('Chưa có model nào. Chạy `openw add`.');
+    if (!current) console.log('No models yet. Run `openw add`.');
     for (const [a, m] of Object.entries(config.models)) {
       console.log(`${a === current ? '*' : ' '} ${a.padEnd(18)} ${m.provider}/${m.model}${m.price ? `  $${m.price.input}/$${m.price.output}` : ''}${m.description ? `  ${m.description}` : ''}`);
     }
@@ -130,7 +130,7 @@ async function subcommand(args: string[], cwd: string): Promise<boolean> {
         if (c.defaultModel === target) delete c.defaultModel;
       }
     });
-    console.log(name === 'default' ? `Model mặc định: ${target}` : `Đã xoá ${target}`);
+    console.log(name === 'default' ? `Default model: ${target}` : `Removed ${target}`);
     return true;
   }
   return false;
@@ -139,7 +139,7 @@ async function subcommand(args: string[], cwd: string): Promise<boolean> {
 async function printMode(base: Omit<Shared, 'host'>, session: SessionStore, saved: any, alias: string, question: string): Promise<void> {
   const stdin = process.stdin.isTTY ? '' : await readStdin(!!question);
   const prompt = [stdin.trim(), question].filter(Boolean).join('\n\n');
-  if (!prompt) throw new Error('Thiếu câu hỏi: openw -p "..."');
+  if (!prompt) throw new Error('Missing prompt: openw -p "..."');
   const controller = new AbortController();
   process.once('SIGINT', () => controller.abort());
   const host: Host = {

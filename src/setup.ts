@@ -11,21 +11,21 @@ function must<T>(value: T): Exclude<T, symbol> {
   return value as Exclude<T, symbol>;
 }
 
-const aliasError = (v: string | undefined) => (/^[\w.-]+$/.test(v ?? '') ? undefined : 'Chỉ dùng chữ không dấu, số, - _ .');
-const num = (v: string | undefined) => (!v || Number(v) >= 0 ? undefined : 'Nhập một số');
+const aliasError = (v: string | undefined) => (/^[\w.-]+$/.test(v ?? '') ? undefined : 'Use letters, digits, - _ . only');
+const num = (v: string | undefined) => (!v || Number(v) >= 0 ? undefined : 'Enter a number');
 
 export async function addModel(): Promise<boolean> {
-  p.intro('openw · thêm model');
+  p.intro('openw · add a model');
   try {
     for (;;) {
       await addOne();
-      if (!must(await p.confirm({ message: 'Thêm model nữa không?', initialValue: false }))) break;
+      if (!must(await p.confirm({ message: 'Add another model?', initialValue: false }))) break;
     }
-    p.outro('Xong. Chạy `openw` để bắt đầu.');
+    p.outro('All set. Run `openw` to start.');
     return true;
   } catch (e) {
     if (!(e instanceof Cancelled)) throw e;
-    p.cancel('Đã huỷ.');
+    p.cancel('Cancelled.');
     return false;
   }
 }
@@ -33,30 +33,30 @@ export async function addModel(): Promise<boolean> {
 async function addOne(): Promise<void> {
   const config = normalize(readJson(configPath()));
   const presetId = must(
-    await p.select({ message: 'Dùng nguồn nào?', maxItems: 14, options: presets.map((x) => ({ value: x.id, label: x.label, hint: x.hint })) }),
+    await p.select({ message: 'Where does the model come from?', maxItems: 14, options: presets.map((x) => ({ value: x.id, label: x.label, hint: x.hint })) }),
   );
   const preset = presets.find((x) => x.id === presetId)!;
   let providerId = preset.id;
   let provider: ProviderConfig = { ...preset.provider };
 
   if (provider.type === 'claude-cli') {
-    if (!findClaude(config.claudePath)) p.log.warn('Chưa thấy lệnh `claude`. Cài Claude Code rồi chạy `claude` để đăng nhập: https://code.claude.com/docs');
+    if (!findClaude(config.claudePath)) p.log.warn('The `claude` command was not found. Install Claude Code, then run `claude` to sign in: https://code.claude.com/docs');
   } else if (config.providers[providerId] && providerId !== 'custom') {
     provider = config.providers[providerId];
-    p.log.info(`Dùng lại cấu hình ${preset.label} đã có.`);
+    p.log.info(`Reusing your saved ${preset.label} settings.`);
   } else {
     if (providerId === 'custom') {
-      providerId = must(await p.text({ message: 'Đặt tên cho nguồn này', placeholder: 'my-api', validate: (v) => aliasError(v) ?? (config.providers[v!] ? 'Tên đã có' : undefined) }));
+      providerId = must(await p.text({ message: 'Name this provider', placeholder: 'my-api', validate: (v) => aliasError(v) ?? (config.providers[v!] ? 'That name is taken' : undefined) }));
       provider.baseUrl = must(
-        await p.text({ message: 'Base URL (phần đứng trước /chat/completions)', placeholder: 'https://example.com/v1', validate: (v) => (URL.canParse(v ?? '') ? undefined : 'URL không hợp lệ') }),
+        await p.text({ message: 'Base URL (the part before /chat/completions)', placeholder: 'https://example.com/v1', validate: (v) => (URL.canParse(v ?? '') ? undefined : 'Not a valid URL') }),
       ).replace(/\/+$/, '');
     }
     if (!preset.local) {
       const fromEnv = preset.keyEnv && process.env[preset.keyEnv];
-      const useEnv = fromEnv && must(await p.confirm({ message: `Dùng key trong biến môi trường ${preset.keyEnv}?` }));
+      const useEnv = fromEnv && must(await p.confirm({ message: `Use the key in ${preset.keyEnv}?` }));
       if (useEnv) provider.apiKey = `$${preset.keyEnv}`;
       else {
-        const key = must(await p.password({ message: `API key${preset.keyUrl ? ` (lấy ở ${preset.keyUrl})` : ''}${providerId === preset.id ? '' : ', bỏ trống nếu không cần'}` }));
+        const key = must(await p.password({ message: `API key${preset.keyUrl ? ` (get one at ${preset.keyUrl})` : ''}${providerId === preset.id ? '' : ' (leave empty if not needed)'}` }));
         if (key?.trim()) provider.apiKey = key.trim();
       }
     }
@@ -68,26 +68,26 @@ async function addOne(): Promise<void> {
   if (listed.length) {
     model = must(
       await p.autocomplete({
-        message: 'Model (gõ để tìm)',
+        message: 'Model (type to search)',
         maxItems: 12,
         options: [
-          ...listed.map((m) => ({ value: m.id, label: m.id, hint: m.price ? `$${round(m.price.input)}/$${round(m.price.output)} mỗi 1M token` : undefined })),
-          { value: other, label: 'Tự nhập tên model' },
+          ...listed.map((m) => ({ value: m.id, label: m.id, hint: m.price ? `$${round(m.price.input)}/$${round(m.price.output)} per 1M tokens` : undefined })),
+          { value: other, label: 'Type a model name' },
         ],
       }),
     );
   }
-  if (model === other) model = must(await p.text({ message: 'Tên model', validate: (v) => (v?.trim() ? undefined : 'Cần nhập tên model') })).trim();
+  if (model === other) model = must(await p.text({ message: 'Model name', validate: (v) => (v?.trim() ? undefined : 'A model name is required') })).trim();
   const known = listed.find((m) => m.id === model);
 
   const alias = must(
     await p.text({
-      message: 'Đặt tên ngắn để gọi model này',
+      message: 'Short name for this model',
       initialValue: model.split('/').at(-1)!.replace(/[^\w.-]/g, '-'),
-      validate: (v) => aliasError(v) ?? (config.models[v!] ? 'Tên đã có' : undefined),
+      validate: (v) => aliasError(v) ?? (config.models[v!] ? 'That name is taken' : undefined),
     }),
   );
-  const description = must(await p.text({ message: 'Dùng tốt cho việc gì? (model khác dựa vào đây để giao việc)', placeholder: 'việc nhỏ: tóm tắt, sửa vặt, viết commit', defaultValue: '' }));
+  const description = must(await p.text({ message: 'What is it good at? (other models use this to delegate)', placeholder: 'small tasks: summaries, quick fixes, commit messages', defaultValue: '' }));
 
   const entry: ModelConfig = { provider: providerId, model };
   if (description) entry.description = description;
@@ -97,17 +97,17 @@ async function addOne(): Promise<void> {
   if (price) entry.price = price;
   else if (preset.local) entry.price = { input: 0, output: 0 };
   else if (provider.type !== 'claude-cli') {
-    const input = must(await p.text({ message: 'Giá đầu vào, USD mỗi 1M token (bỏ trống nếu không cần tính tiền)', defaultValue: '', validate: num }));
-    if (input) entry.price = { input: Number(input), output: Number(must(await p.text({ message: 'Giá đầu ra, USD mỗi 1M token', defaultValue: '0', validate: num }))) };
+    const input = must(await p.text({ message: 'Input price, USD per 1M tokens (leave empty to skip cost tracking)', defaultValue: '', validate: num }));
+    if (input) entry.price = { input: Number(input), output: Number(must(await p.text({ message: 'Output price, USD per 1M tokens', defaultValue: '0', validate: num }))) };
   }
 
-  const makeDefault = !config.defaultModel || must(await p.confirm({ message: 'Đặt làm model mặc định?', initialValue: false }));
+  const makeDefault = !config.defaultModel || must(await p.confirm({ message: 'Make it the default model?', initialValue: false }));
   updateConfig((c) => {
     c.providers[providerId] = provider;
     c.models[alias] = entry;
     if (makeDefault) c.defaultModel = alias;
   });
-  p.log.success(`Đã lưu "${alias}" vào ${configPath()}`);
+  p.log.success(`Saved "${alias}" to ${configPath()}`);
 }
 
 const round = (n: number) => Number(n.toPrecision(3));
@@ -115,14 +115,14 @@ const round = (n: number) => Number(n.toPrecision(3));
 async function fetchModels(provider: ProviderConfig): Promise<ListedModel[]> {
   if (provider.type === 'claude-cli') return ['opus', 'sonnet', 'haiku'].map((id) => ({ id }));
   const s = p.spinner();
-  s.start('Đang lấy danh sách model');
+  s.start('Fetching models');
   try {
     const key = resolveSecret(provider.apiKey, 'provider');
     const list = provider.type === 'anthropic' ? await listAnthropicModels(key, provider.baseUrl) : await listOpenAIModels(provider.baseUrl!, key);
-    s.stop(`Có ${list.length} model`);
+    s.stop(`${list.length} models found`);
     return list;
   } catch (e: any) {
-    s.stop(`Không lấy được danh sách: ${e.message}. Bạn vẫn tự nhập được.`);
+    s.stop(`Could not list models: ${e.message}. You can still type a name.`);
     return [];
   }
 }

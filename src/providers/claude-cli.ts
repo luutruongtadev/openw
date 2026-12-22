@@ -43,7 +43,7 @@ export const findClaude = (configured?: string) => configured ?? findOnPath('cla
  */
 export async function runClaudeCli(req: CliRequest): Promise<{ sessionId?: string; usage: Usage; warning?: string }> {
   const bin = findClaude(req.claudePath);
-  if (!bin) throw new Error('Chưa cài Claude Code. Cài rồi chạy `claude` để đăng nhập: https://code.claude.com/docs');
+  if (!bin) throw new Error('Claude Code is not installed. Install it, then run `claude` to sign in: https://code.claude.com/docs');
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openw-'));
   try {
@@ -151,8 +151,8 @@ export async function runClaudeCli(req: CliRequest): Promise<{ sessionId?: strin
     const code = await exited.finally(() => req.signal.removeEventListener('abort', kill));
     req.signal.throwIfAborted();
     if (!result || result.is_error) {
-      const why = result?.result || result?.errors?.join('; ') || stderr.trim() || `claude thoát với mã ${code}`;
-      const hint = /log ?in|authenticat|401|oauth/i.test(why) ? ' (chạy `claude` rồi gõ /login)' : '';
+      const why = result?.result || result?.errors?.join('; ') || stderr.trim() || `claude exited with code ${code}`;
+      const hint = /log ?in|authenticat|401|oauth/i.test(why) ? ' (run `claude`, then /login)' : '';
       throw new Error(`Claude Code: ${String(why).slice(0, 800)}${hint}`);
     }
     const u = result.usage ?? {};
@@ -164,7 +164,7 @@ export async function runClaudeCli(req: CliRequest): Promise<{ sessionId?: strin
         cacheRead: u.cache_read_input_tokens ?? 0,
         cacheWrite: u.cache_creation_input_tokens ?? 0,
       },
-      warning: result.stop_reason === 'refusal' ? 'Model từ chối yêu cầu này. Có thể thử model khác bằng /model.' : undefined,
+      warning: result.stop_reason === 'refusal' ? 'The model declined this request. Try another one with /model.' : undefined,
     };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

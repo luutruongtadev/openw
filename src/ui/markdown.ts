@@ -1,11 +1,12 @@
 import chalk from 'chalk';
+import { paint } from './theme.js';
 
 function inline(s: string): string {
   return s
     .split(/(`[^`\n]+`)/)
     .map((part) =>
       /^`[^`]+`$/.test(part)
-        ? chalk.cyan(part.slice(1, -1))
+        ? paint.cyan(part.slice(1, -1))
         : part
             .replace(/\*\*(?=\S)(.+?)\*\*/g, (_, t) => chalk.bold(t))
             .replace(/(^|[\s(])\*(?=\S)([^*\n]+?)\*(?=$|[\s).,;:!?])/g, (_, a, t) => a + chalk.italic(t))
@@ -22,15 +23,17 @@ export function renderMarkdown(text: string): string {
     const f = /^\s*(```+|~~~+)/.exec(line);
     if (fence) {
       if (f && f[1].startsWith(fence)) fence = undefined;
-      else out.push(chalk.cyan(`  ${line}`));
+      else out.push(`${chalk.dim('┃')} ${paint.cyan(line)}`);
       continue;
     }
     if (f) {
       fence = f[1];
+      const lang = line.trim().slice(f[1].length).trim();
+      if (lang) out.push(chalk.dim(`┃ ${lang}`));
       continue;
     }
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (h) out.push(chalk.bold(h[1].length === 1 ? chalk.underline(inline(h[2])) : inline(h[2])));
+    if (h) out.push(chalk.bold(paint.accent(inline(h[2]))));
     else if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(line)) out.push(chalk.dim('─'.repeat(20)));
     else if (/^\s*>/.test(line)) out.push(chalk.dim('│ ') + chalk.italic(inline(line.replace(/^\s*>\s?/, ''))));
     else out.push(inline(line.replace(/^(\s*)[-*+]\s+/, '$1• ')));

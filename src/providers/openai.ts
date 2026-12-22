@@ -89,7 +89,7 @@ async function post(model: ResolvedModel, body: unknown, signal: AbortSignal): P
       failure = `HTTP ${res.status}: ${await errorText(res)}`;
     } catch (e: any) {
       if (signal.aborted) throw e;
-      failure = `không kết nối được ${model.baseUrl} (${e.cause?.code ?? e.message})`;
+      failure = `cannot reach ${model.baseUrl} (${e.cause?.code ?? e.message})`;
     }
     const retryable = !res || res.status === 429 || res.status >= 500;
     if (!retryable || attempt >= RETRIES) throw new Error(`${model.alias}: ${failure}`);
@@ -165,7 +165,7 @@ export async function completeOpenAI(model: ResolvedModel, req: CompletionReques
     }
   }
 
-  if (!finish && !text && !calls.length) throw new Error(`${model.alias}: máy chủ đóng kết nối mà không trả về nội dung.`);
+  if (!finish && !text && !calls.length) throw new Error(`${model.alias}: the server closed the connection without a reply.`);
 
   // A length stop can leave the last call's JSON cut off, so none of them are trusted.
   const truncated = finish === 'length';
@@ -204,9 +204,9 @@ export async function completeOpenAI(model: ResolvedModel, req: CompletionReques
       cacheWrite: 0,
     },
     warning: truncated
-      ? 'Câu trả lời bị cắt vì hết giới hạn token đầu ra. Tăng "maxTokens" của model nếu cần.'
+      ? 'The reply was cut off by the output token limit. Raise "maxTokens" for this model if needed.'
       : finish === 'content_filter'
-        ? 'Nội dung bị bộ lọc của nhà cung cấp chặn.'
+        ? "The provider's content filter blocked the reply."
         : undefined,
   };
 }

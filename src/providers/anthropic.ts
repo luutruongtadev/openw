@@ -5,7 +5,7 @@ import type { Completion, CompletionRequest, Msg, ToolCall } from '../types.js';
 function client(model: ResolvedModel): Anthropic {
   if (model.baseUrl && !model.apiKey) {
     // Without this the SDK would send ANTHROPIC_API_KEY from the environment to a third party.
-    throw new Error(`Model "${model.alias}" dùng baseUrl riêng nên cần khai báo apiKey cho provider.`);
+    throw new Error(`Model "${model.alias}" uses a custom baseUrl, so its provider needs an apiKey.`);
   }
   return new Anthropic({
     ...(model.apiKey ? { apiKey: model.apiKey, authToken: null } : {}),
@@ -65,10 +65,10 @@ export async function completeAnthropic(model: ResolvedModel, req: CompletionReq
     message = await stream.finalMessage();
   } catch (e) {
     if (req.signal.aborted) throw e;
-    if (e instanceof Anthropic.AuthenticationError) throw new Error(`API key của "${model.alias}" không hợp lệ (401).`);
-    if (e instanceof Anthropic.NotFoundError) throw new Error(`Không tìm thấy model "${model.model}" (404).`);
-    if (e instanceof Anthropic.RateLimitError) throw new Error(`"${model.alias}" đang bị giới hạn tốc độ (429): ${e.message}`);
-    if (e instanceof Anthropic.APIConnectionError) throw new Error(`Không kết nối được tới API của "${model.alias}": ${e.message}`);
+    if (e instanceof Anthropic.AuthenticationError) throw new Error(`The API key for "${model.alias}" is not valid (401).`);
+    if (e instanceof Anthropic.NotFoundError) throw new Error(`Model "${model.model}" was not found (404).`);
+    if (e instanceof Anthropic.RateLimitError) throw new Error(`"${model.alias}" is rate limited (429): ${e.message}`);
+    if (e instanceof Anthropic.APIConnectionError) throw new Error(`Cannot reach the API for "${model.alias}": ${e.message}`);
     throw e;
   }
 
@@ -83,10 +83,10 @@ export async function completeAnthropic(model: ResolvedModel, req: CompletionReq
   const hasDroppedCalls = !usable && message.content.some((b) => b.type === 'tool_use');
 
   let warning: string | undefined;
-  if (message.stop_reason === 'refusal') warning = 'Model từ chối yêu cầu này. Có thể thử model khác bằng /model.';
-  else if (message.stop_reason === 'max_tokens') warning = 'Câu trả lời bị cắt vì chạm maxTokens. Tăng "maxTokens" của model nếu cần.';
+  if (message.stop_reason === 'refusal') warning = 'The model declined this request. Try another one with /model.';
+  else if (message.stop_reason === 'max_tokens') warning = 'The reply was cut off by the output token limit. Raise "maxTokens" for this model if needed.';
   else if (message.stop_reason && !['end_turn', 'tool_use', 'stop_sequence'].includes(message.stop_reason)) {
-    warning = `Model dừng bất thường: ${message.stop_reason}`;
+    warning = `The model stopped unexpectedly: ${message.stop_reason}`;
   }
   const u = message.usage;
   return {
