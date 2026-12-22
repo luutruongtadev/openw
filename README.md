@@ -89,7 +89,7 @@ Trong giao diện:
 
 ### Skill, MCP và hướng dẫn dùng chung với Claude Code
 
-- **Skill**: `.openw/skills`, `.claude/skills`, `~/.openw/skills`, `~/.claude/skills`.
+- **Skill**: `.openw/skills`, `.claude/skills`, `~/.openw/skills`, `~/.claude/skills`, và các plugin Claude Code đang bật (tắt bằng `"importClaudePlugins": false`). Skill trong plugin tên là `/plugin:skill`, gõ tắt `/skill` nếu không trùng.
 - **MCP**: `~/.claude.json` (tắt bằng `"importClaudeMcp": false`), `~/.openw/config.json`, và `.mcp.json` của dự án sau khi bạn duyệt.
 - **Hướng dẫn**: `CLAUDE.md`, `AGENTS.md`, `~/.claude/CLAUDE.md`.
 
@@ -102,7 +102,7 @@ Trong giao diện:
 
 - Chưa đọc được ảnh và PDF.
 - MCP server cần đăng nhập OAuth chưa dùng được; server dùng header/token thì được.
-- Skill nằm trong plugin của Claude Code chưa được nạp.
+- Từ plugin của Claude Code mới nạp skill và command; MCP server, hook và agent trong plugin thì chưa.
 - Trên Windows, tool `Bash` dùng Git Bash nếu có, không thì PowerShell. Phần Windows chưa được kiểm thử, nên dùng WSL.
 
 ## Phát triển

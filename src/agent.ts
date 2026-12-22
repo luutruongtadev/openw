@@ -8,7 +8,7 @@ import type { Permissions } from './permissions.js';
 import { completeAnthropic } from './providers/anthropic.js';
 import { runClaudeCli } from './providers/claude-cli.js';
 import { completeOpenAI } from './providers/openai.js';
-import { renderSkill, type Skill } from './skills.js';
+import { findSkill, renderSkill, skillListing, type Skill } from './skills.js';
 import { builtinTools, clip, validateInput } from './tools.js';
 import type { Msg, ToolCall, ToolDef, ToolResult, Usage } from './types.js';
 
@@ -129,7 +129,7 @@ export class Agent {
   private metaTools(): ToolDef[] {
     const { skills, config } = this.shared;
     const out: ToolDef[] = [];
-    if (skills.length) {
+    if (skills.some((s) => !s.manualOnly)) {
       out.push({
         name: 'Skill',
         description: 'Load the full instructions of a skill listed in the system prompt. Call it before starting a task that the skill covers.',
@@ -177,8 +177,9 @@ export class Agent {
       `Working directory: ${cwd}\nPlatform: ${os.platform()} ${os.release()}\nDate: ${new Date().toISOString().slice(0, 10)}`,
     ];
     if (this.depth > 0) parts.push('You are a sub-agent. Finish the task without asking questions; your last message is returned to the calling agent as the result.');
-    if (skills.length) {
-      parts.push(`Skills available through the Skill tool:\n${skills.map((s) => `- ${s.name}: ${s.description.slice(0, 400)}`).join('\n')}`);
+    const usable = skills.filter((s) => !s.manualOnly);
+    if (usable.length) {
+      parts.push(`Skills available through the Skill tool:\n${skillListing(usable)}`);
     }
     return parts.join('\n\n');
   }
@@ -397,8 +398,9 @@ export class Agent {
     }
     if (call.name === 'Skill') {
       const wanted = String(call.input.skill).replace(/^\//, '');
-      const skill = skills.find((s) => s.name === wanted);
-      if (!skill) throw new Error(`No skill named "${wanted}". Available: ${skills.map((s) => s.name).join(', ')}`);
+      const usable = skills.filter((s) => !s.manualOnly);
+      const skill = findSkill(usable, wanted);
+      if (!skill) throw new Error(`No skill named "${wanted}". Available: ${usable.map((s) => s.name).join(', ')}`);
       return { content: renderSkill(skill, String(call.input.args ?? '')) };
     }
     if (call.name === 'Agent') {

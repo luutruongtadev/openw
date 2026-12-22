@@ -8,7 +8,8 @@ import { McpHub, collectServers, projectMcp } from './mcp.js';
 import { Permissions, type Mode } from './permissions.js';
 import { SessionStore } from './session.js';
 import { addModel } from './setup.js';
-import { loadSkills } from './skills.js';
+import { findClaude } from './providers/claude-cli.js';
+import { listClaudePlugins, loadPluginSkills, loadSkills } from './skills.js';
 import { sanitize } from './ui/markdown.js';
 
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/luutruongtadev/openw/HEAD/install.sh | bash';
@@ -83,13 +84,17 @@ async function main(): Promise<void> {
   // In the UI a missing key only matters once that model is used, but a wrong name is a typo to report now.
   if (o.print || !config.models[alias]) resolveModel(config, alias);
 
-  const skills = loadSkills(cwd);
   const mode: Mode = o.yolo ? 'yolo' : o.plan ? 'plan' : o['accept-edits'] ? 'acceptEdits' : 'default';
-  const permissions = new Permissions(cwd, mode, config.permissions.allow, skills.map((s) => s.dir));
   const mcp = new McpHub();
   const servers = collectServers(config, cwd);
   if (tty && !o.print && Object.keys(servers).length) process.stderr.write(`Connecting ${Object.keys(servers).length} MCP servers…\r`);
-  await mcp.connect(servers, cwd);
+  const [plugins] = await Promise.all([
+    config.importClaudePlugins === false ? [] : listClaudePlugins(findClaude(config.claudePath), cwd),
+    mcp.connect(servers, cwd),
+  ]);
+  const skills = [...loadSkills(cwd), ...loadPluginSkills(plugins)];
+  const readable = skills.map((s) => s.pluginRoot ?? s.dir);
+  const permissions = new Permissions(cwd, mode, config.permissions.allow, [...new Set(readable)]);
   if (tty && !o.print) process.stderr.write('\x1b[2K\r');
   const base = { config, cwd, skills, mcp, permissions, ledger: new Ledger() };
 

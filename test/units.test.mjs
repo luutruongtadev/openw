@@ -6,6 +6,7 @@ import { tmp } from './helpers.mjs';
 import { loadConfig, updateConfig, configPath } from '../dist/config.js';
 import { toolName } from '../dist/mcp.js';
 import { Permissions, matchesRule } from '../dist/permissions.js';
+import { findSkill, listClaudePlugins, loadPluginSkills, renderSkill, skillListing } from '../dist/skills.js';
 import { SessionStore } from '../dist/session.js';
 import { builtinTools, validateInput } from '../dist/tools.js';
 import { backspace, edit, empty, insert } from '../dist/ui/editor.js';
@@ -132,4 +133,41 @@ test('sessions resume per directory', () => {
   new SessionStore(cwd).save({ history: [{ role: 'user', content: 'x' }], cliSessions: {} }, 'm1');
   assert.equal(new SessionStore(cwd).resumeLatest().history[0].content, 'x');
   assert.equal(new SessionStore(tmp()).resumeLatest(), undefined);
+});
+
+const put = (root, file, text) => {
+  fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+  fs.writeFileSync(path.join(root, file), text);
+};
+
+test('plugin skills: default and custom folders, commands, nothing outside the plugin', () => {
+  const root = tmp();
+  put(root, 'p/skills/a/SKILL.md', '---\nname: a\ndescription: A\n---\nrun ${CLAUDE_PLUGIN_ROOT}/x.sh on $ARGUMENTS');
+  put(root, 'p/more/b/SKILL.md', '---\ndescription: B\ndisable-model-invocation: true\n---\nb');
+  put(root, 'p/commands/c.md', 'do c');
+  put(root, 'outside/SKILL.md', 'no');
+  put(root, 'p/.claude-plugin/plugin.json', JSON.stringify({ skills: ['./skills/a', './more', '../outside'] }));
+  const skills = loadPluginSkills([{ name: 'p', root: path.join(root, 'p') }, { name: 'gone', root: path.join(root, 'gone') }]);
+  assert.deepEqual(skills.map((s) => s.name), ['p:a', 'p:b', 'p:c']);
+  assert.equal(skills[1].manualOnly, true);
+  assert.match(renderSkill(skills[0], 'z'), new RegExp(`run ${path.join(root, 'p')}/x.sh on z`));
+  assert.equal(findSkill(skills, 'a').name, 'p:a');
+  assert.equal(findSkill([...skills, { name: 'q:a' }], 'a'), undefined);
+});
+
+test('claude plugin list: keeps enabled plugins, survives failures', { skip: process.platform === 'win32' }, async () => {
+  const dir = tmp();
+  const bin = path.join(dir, 'claude');
+  const list = [{ id: 'x@m', enabled: true, installPath: '/x' }, { id: 'y@m', enabled: false, installPath: '/y' }, { id: 'z@m', enabled: true }];
+  fs.writeFileSync(bin, `#!/bin/sh\necho '${JSON.stringify(list)}'`, { mode: 0o755 });
+  assert.deepEqual(await listClaudePlugins(bin, dir), [{ name: 'x', root: '/x' }]);
+  fs.writeFileSync(bin, '#!/bin/sh\necho "unknown command"; exit 1');
+  assert.deepEqual(await listClaudePlugins(bin, dir), []);
+  assert.deepEqual(await listClaudePlugins(undefined, dir), []);
+});
+
+test('skill listing stays small however many skills there are', () => {
+  const many = Array.from({ length: 120 }, (_, i) => ({ name: `s${i}`, description: 'd'.repeat(900) }));
+  assert.ok(skillListing(many).length < 15_000);
+  assert.ok(skillListing(many.slice(0, 1)).length > 350);
 });

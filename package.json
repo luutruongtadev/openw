@@ -1,6 +1,6 @@
 {
   "name": "openw",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Terminal coding assistant that lets you pick the model for each task: Claude subscription, Claude API or any LLM, with shared skills, tools and MCP.",
   "type": "module",
   "bin": {

@@ -8,7 +8,7 @@ import { VERSION, defaultAlias, updateConfig, type Config } from '../config.js';
 import type { McpHub } from '../mcp.js';
 import type { Mode, Permissions } from '../permissions.js';
 import type { SessionStore } from '../session.js';
-import { renderSkill, type Skill } from '../skills.js';
+import { findSkill, renderSkill, type Skill } from '../skills.js';
 import type { ToolCall, ToolResult } from '../types.js';
 import { backspace, edit, empty, insert, type Editor } from './editor.js';
 import { renderMarkdown, sanitize } from './markdown.js';
@@ -337,6 +337,7 @@ function Prompt({ active, history, suggest, onSubmit, onEscape, onCycleMode, onE
   const under = text.slice(cursor, cursor + 1) === '\n' || cursor >= text.length ? ' ' : [...text.slice(cursor)][0];
   const rest = under === ' ' && text[cursor] !== ' ' ? text.slice(cursor) : text.slice(cursor + under.length);
   const from = Math.max(0, pick - 7);
+  const labelWidth = Math.max(20, ...items.slice(from, from + 8).map((s) => s.label.length));
   return (
     <Box flexDirection="column">
       <Box {...BAR} borderColor={accent} flexDirection="column">
@@ -349,7 +350,7 @@ function Prompt({ active, history, suggest, onSubmit, onEscape, onCycleMode, onE
       </Box>
       {items.slice(from, from + 8).map((s, k) => (
         <Text key={s.label} wrap="truncate-end" color={from + k === pick ? color.accent : undefined} bold={from + k === pick}>
-          {`${from + k === pick ? '›' : ' '} ${s.label.padEnd(22)}`}
+          {`${from + k === pick ? '›' : ' '} ${s.label.padEnd(labelWidth)}  `}
           <Text color={color.muted} bold={false}>{s.hint}</Text>
         </Text>
       ))}
@@ -521,7 +522,7 @@ export function App(props: AppProps) {
       case 'skills':
         return info(
           skills.length
-            ? skills.map((s) => `  /${s.name.padEnd(22)} ${chalk.dim(`${skillModel(s) ? `[${skillModel(s)}] ` : ''}${oneLine(s.description, Math.max(columns - 34, 30))}`)}`).join('\n')
+            ? skills.map((s) => `  /${s.name.padEnd(22)}  ${chalk.dim(`${skillModel(s) ? `[${skillModel(s)}] ` : ''}${oneLine(s.description, Math.max(columns - Math.max(s.name.length, 22) - 12, 20))}`)}`).join('\n')
             : chalk.dim('No skills yet. Add one at ~/.claude/skills/<name>/SKILL.md or .openw/skills/<name>/SKILL.md'),
         );
       case 'mcp':
@@ -542,7 +543,7 @@ export function App(props: AppProps) {
           ].join('\n'),
         );
     }
-    const skill = skills.find((s) => s.name === name);
+    const skill = findSkill(skills, name);
     if (!skill) return add({ kind: 'error', text: paint.red(`No command or skill named "/${name}". Try /help.`) });
     let body: string;
     try {
@@ -610,7 +611,11 @@ export function App(props: AppProps) {
             ...COMMANDS.map(([c, d]) => ({ insert: `/${c}`, label: `/${c}`, hint: d })),
             ...skills.map((s) => ({ insert: `/${s.name}`, label: `/${s.name}`, hint: s.description })),
           ];
-    return all.filter((s) => s.label.slice(1).toLowerCase().startsWith(q));
+    return all.filter((s) => {
+      const label = s.label.slice(1).toLowerCase();
+      // "/chase" should also find "/plugin:chase".
+      return label.startsWith(q) || label.split(':').at(-1)!.startsWith(q);
+    });
   };
 
   // Esc must also work while a tool runs and the prompt is inactive.
